@@ -1,18 +1,51 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none" role="img" aria-label="AGY LLM Dock">
   <defs>
-    <linearGradient id="bgGrad" x1="16" y1="16" x2="112" y2="112" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#2563EB"/>
-      <stop offset="100%" stop-color="#06B6D4"/>
+    <!-- 底板：靛蓝 → 深空紫 -->
+    <linearGradient id="agy-bg" x1="22" y1="16" x2="110" y2="116" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5546F0"/>
+      <stop offset="0.45" stop-color="#2C2391"/>
+      <stop offset="1" stop-color="#0B1030"/>
     </linearGradient>
+
+    <!-- 星芒：白 → 冰青 -->
+    <linearGradient id="agy-spark" x1="64" y1="26" x2="64" y2="66" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#9AEDFF"/>
+    </linearGradient>
+
+    <!-- 底座：霓虹青 → 电光紫 -->
+    <linearGradient id="agy-dock" x1="42" y1="76" x2="86" y2="98" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7DF9FF"/>
+      <stop offset="1" stop-color="#8B7BFF"/>
+    </linearGradient>
+
+    <!-- 核心辉光 -->
+    <radialGradient id="agy-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse"
+                    gradientTransform="translate(64 46) scale(38)">
+      <stop offset="0" stop-color="#5BE7FF" stop-opacity="0.50"/>
+      <stop offset="0.55" stop-color="#5BE7FF" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#5BE7FF" stop-opacity="0"/>
+    </radialGradient>
   </defs>
-  <!-- Rounded square with ~10% outer margin for clean rendering on light & dark themes -->
-  <rect x="14" y="14" width="100" height="100" rx="24" fill="url(#bgGrad)"/>
-  <!-- Three connected nodes representing API URL -> Bridge -> Custom LLM -->
-  <path d="M42 64H86M64 40V88" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" opacity="0.45"/>
-  <path d="M44 46L64 64L84 46M44 82L64 64L84 82" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="44" cy="46" r="7" fill="#FFFFFF"/>
-  <circle cx="84" cy="46" r="7" fill="#FFFFFF"/>
-  <circle cx="44" cy="82" r="7" fill="#FFFFFF"/>
-  <circle cx="84" cy="82" r="7" fill="#FFFFFF"/>
-  <circle cx="64" cy="64" r="10" fill="#0F172A" stroke="#FFFFFF" stroke-width="5"/>
+
+  <!-- 圆角方形底板 -->
+  <rect x="12" y="12" width="104" height="104" rx="26" fill="url(#agy-bg)"/>
+  <rect x="12.75" y="12.75" width="102.5" height="102.5" rx="25.25"
+        stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="1.5"/>
+
+  <!-- 反重力辉光 -->
+  <circle cx="64" cy="46" r="38" fill="url(#agy-glow)"/>
+
+  <!-- 悬浮星芒核心（Spark） -->
+  <path d="M64 26
+           C66.2 39.4 70.6 43.8 84 46
+           C70.6 48.2 66.2 52.6 64 66
+           C61.8 52.6 57.4 48.2 44 46
+           C57.4 43.8 61.8 39.4 64 26 Z"
+        fill="url(#agy-spark)"/>
+
+  <!-- Dock 底座（U 形接入坞） -->
+  <path d="M40 78 L40 88 Q40 98 50 98 L78 98 Q88 98 88 88 L88 78"
+        stroke="url(#agy-dock)" stroke-width="9"
+        stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
