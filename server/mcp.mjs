@@ -6,7 +6,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PLUGIN_ROOT = process.env.PLUGIN_ROOT || path.resolve(__dirname, '..');
 const STATE_PATH = path.join(PLUGIN_ROOT, 'state.json');
-const SERVER_INFO = { name: 'custom-llm', version: '0.3.0' };
+const SERVER_INFO = { name: 'agy-llm-dock', version: '0.6.0' };
 const DEFAULT_PROTOCOL_VERSION = '2024-11-05';
 const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_SESSIONS = 100;
@@ -21,7 +21,7 @@ function stripBom(text) {
 
 function logError(message, detail) {
   const suffix = detail ? ` ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : '';
-  process.stderr.write(`[custom-llm] ${message}${suffix}\n`);
+  process.stderr.write(`[agy-llm-dock] ${message}${suffix}\n`);
 }
 
 function loadState() {
@@ -91,8 +91,14 @@ function normalizeCompletionsUrl(apiUrl) {
   return `${clean}/chat/completions`;
 }
 
+function getEnv(primary, legacy) {
+  const val = (process.env[primary] || '').trim();
+  if (val) return val;
+  return legacy ? (process.env[legacy] || '').trim() : '';
+}
+
 function loadConfig() {
-  const configPath = process.env.CUSTOM_LLM_CONFIG_PATH || path.join(PLUGIN_ROOT, 'models.json');
+  const configPath = getEnv('AGY_LLM_DOCK_CONFIG_PATH', 'CUSTOM_LLM_CONFIG_PATH') || path.join(PLUGIN_ROOT, 'models.json');
   /** @type {Record<string, any>} */
   const models = {};
   let fileDefaultModel = '';
@@ -131,9 +137,10 @@ function loadConfig() {
     }
   }
 
-  const envUrl = (process.env.CUSTOM_LLM_API_URL || '').trim();
-  const envKey = (process.env.CUSTOM_LLM_API_KEY || '').trim();
-  const envModel = (process.env.CUSTOM_LLM_MODEL || '').trim();
+  const envUrl = getEnv('AGY_LLM_DOCK_API_URL', 'CUSTOM_LLM_API_URL');
+  const envKey = getEnv('AGY_LLM_DOCK_API_KEY', 'CUSTOM_LLM_API_KEY');
+  const envModel = getEnv('AGY_LLM_DOCK_MODEL', 'CUSTOM_LLM_MODEL');
+  const envTimeout = Number(getEnv('AGY_LLM_DOCK_TIMEOUT_MS', 'CUSTOM_LLM_TIMEOUT_MS'));
   if (envUrl && envModel) {
     const envAlias = Object.keys(models).length === 0 ? 'default' : 'env';
     if (!models[envAlias]) {
@@ -141,11 +148,9 @@ function loadConfig() {
         alias: envAlias,
         apiUrl: envUrl,
         apiKey: envKey,
-        apiKeySource: envKey ? 'env:CUSTOM_LLM_API_KEY' : 'missing',
+        apiKeySource: envKey ? 'env:AGY_LLM_DOCK_API_KEY' : 'missing',
         model: envModel,
-        timeoutMs: Number(process.env.CUSTOM_LLM_TIMEOUT_MS) > 0
-          ? Number(process.env.CUSTOM_LLM_TIMEOUT_MS)
-          : DEFAULT_TIMEOUT_MS,
+        timeoutMs: envTimeout > 0 ? envTimeout : DEFAULT_TIMEOUT_MS,
         origin: 'environment',
       };
     }
@@ -194,7 +199,7 @@ function resolveModelEntry(config, requestedModel, conversationId) {
   if (aliases.length === 0) {
     const reason = configError
       ? configError
-      : `No third-party models configured. Create "${configPath}" (see models.example.json) or set CUSTOM_LLM_API_URL, CUSTOM_LLM_API_KEY, and CUSTOM_LLM_MODEL.`;
+      : `No third-party models configured. Create "${configPath}" (see models.example.json) or set AGY_LLM_DOCK_API_URL, AGY_LLM_DOCK_API_KEY, and AGY_LLM_DOCK_MODEL.`;
     throw new Error(reason);
   }
 
@@ -323,7 +328,7 @@ async function callOpenAICompatible(entry, messages, options = {}) {
 
 const TOOLS = [
   {
-    name: 'custom_llm_get_routing_state',
+    name: 'agy_llm_dock_get_routing_state',
     description:
       'Get the effective third-party LLM auto-routing state for a specific conversation_id (or global default if omitted). Default is OFF unless enabled for that conversation.',
     inputSchema: {
@@ -338,7 +343,7 @@ const TOOLS = [
     },
   },
   {
-    name: 'custom_llm_set_session_routing',
+    name: 'agy_llm_dock_set_session_routing',
     description:
       'Enable, disable, switch model, or clear the per-session third-party LLM routing override for a specific conversation_id without affecting other conversations.',
     inputSchema: {
@@ -370,7 +375,7 @@ const TOOLS = [
     },
   },
   {
-    name: 'custom_llm_list_models',
+    name: 'agy_llm_dock_list_models',
     description:
       'List all configured third-party OpenAI-compatible models (without exposing API keys), global default routing policy, and per-session overrides.',
     inputSchema: {
@@ -380,7 +385,7 @@ const TOOLS = [
     },
   },
   {
-    name: 'custom_llm_chat',
+    name: 'agy_llm_dock_chat',
     description:
       'Send a single-turn or multi-turn prompt to a configured third-party OpenAI-compatible LLM. Pass conversation_id to automatically use that conversation\'s assigned model and isolated memory.',
     inputSchema: {
@@ -420,7 +425,7 @@ const TOOLS = [
     },
   },
   {
-    name: 'custom_llm_reset_session',
+    name: 'agy_llm_dock_reset_session',
     description:
       'Clear multi-turn conversation history for a specific session_id (or conversation_id), or clear all active memory sessions when omitted.',
     inputSchema: {
@@ -437,7 +442,7 @@ const TOOLS = [
 ];
 
 async function handleToolCall(name, args = {}) {
-  if (name === 'custom_llm_get_routing_state') {
+  if (name === 'agy_llm_dock_get_routing_state') {
     const config = loadConfig();
     const routing = resolveSessionRouting(config, args.conversation_id);
     return {
@@ -450,7 +455,7 @@ async function handleToolCall(name, args = {}) {
     };
   }
 
-  if (name === 'custom_llm_set_session_routing') {
+  if (name === 'agy_llm_dock_set_session_routing') {
     const cid = typeof args.conversation_id === 'string' ? args.conversation_id.trim() : '';
     if (!cid) {
       throw new Error('Parameter "conversation_id" is required.');
@@ -490,7 +495,7 @@ async function handleToolCall(name, args = {}) {
     };
   }
 
-  if (name === 'custom_llm_list_models') {
+  if (name === 'agy_llm_dock_list_models') {
     const config = loadConfig();
     const list = Object.values(config.models).map((entry) => ({
       alias: entry.alias,
@@ -526,7 +531,7 @@ async function handleToolCall(name, args = {}) {
     };
   }
 
-  if (name === 'custom_llm_reset_session') {
+  if (name === 'agy_llm_dock_reset_session') {
     const sessionId = typeof args.session_id === 'string' ? args.session_id.trim() : '';
     if (sessionId) {
       const existed = chatSessions.delete(sessionId);
@@ -553,7 +558,7 @@ async function handleToolCall(name, args = {}) {
     };
   }
 
-  if (name === 'custom_llm_chat') {
+  if (name === 'agy_llm_dock_chat') {
     const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
     if (!prompt) {
       throw new Error('Parameter "prompt" must be a non-empty string.');

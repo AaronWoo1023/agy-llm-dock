@@ -1,12 +1,12 @@
 {
-  "name": "custom-llm",
-  "displayName": "Custom LLM",
-  "version": "0.5.0",
-  "description": "Use any third-party OpenAI-compatible LLM in Antigravity by configuring only API URL, API Key, and model name.",
+  "name": "agy-llm-dock",
+  "displayName": "AGY LLM Dock",
+  "version": "0.6.0",
+  "description": "Use any third-party OpenAI-compatible LLM in Antigravity by configuring only API URL, API Key, and model name, with per-session routing and a visual control panel.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
-    "/custom-llm status",
-    "/custom-llm on",
-    "/custom-llm list"
+    "/agy-llm-dock status",
+    "/agy-llm-dock on",
+    "/agy-llm-dock list"
   ]
 }

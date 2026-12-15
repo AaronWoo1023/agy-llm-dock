@@ -13,8 +13,14 @@ function stripBom(text) {
   return String(text || '').replace(/^\uFEFF/, '');
 }
 
+function getEnv(primary, legacy) {
+  const val = (process.env[primary] || '').trim();
+  if (val) return val;
+  return legacy ? (process.env[legacy] || '').trim() : '';
+}
+
 function getConfigPath() {
-  return process.env.CUSTOM_LLM_CONFIG_PATH || path.join(PLUGIN_ROOT, 'models.json');
+  return getEnv('AGY_LLM_DOCK_CONFIG_PATH', 'CUSTOM_LLM_CONFIG_PATH') || path.join(PLUGIN_ROOT, 'models.json');
 }
 
 function resolveApiKey(rawKey) {
@@ -199,9 +205,9 @@ function loadCatalog() {
     }
   }
 
-  const envUrl = (process.env.CUSTOM_LLM_API_URL || '').trim();
-  const envKey = (process.env.CUSTOM_LLM_API_KEY || '').trim();
-  const envModel = (process.env.CUSTOM_LLM_MODEL || '').trim();
+  const envUrl = getEnv('AGY_LLM_DOCK_API_URL', 'CUSTOM_LLM_API_URL');
+  const envKey = getEnv('AGY_LLM_DOCK_API_KEY', 'CUSTOM_LLM_API_KEY');
+  const envModel = getEnv('AGY_LLM_DOCK_MODEL', 'CUSTOM_LLM_MODEL');
   if (envUrl && envModel) {
     const envAlias = Object.keys(models).length === 0 ? 'default' : 'env';
     if (!models[envAlias]) {
@@ -209,7 +215,7 @@ function loadCatalog() {
         alias: envAlias,
         apiUrl: envUrl,
         apiKey: envKey,
-        apiKeySource: envKey ? 'env:CUSTOM_LLM_API_KEY' : 'missing',
+        apiKeySource: envKey ? 'env:AGY_LLM_DOCK_API_KEY' : 'missing',
         model: envModel,
         timeoutMs: DEFAULT_TIMEOUT_MS,
         origin: 'environment',
@@ -348,7 +354,7 @@ function renderHtml() {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Custom LLM 控制台</title>
+<title>AGY LLM Dock 控制台</title>
 <script src="/preload.js"></script>
 <style>
 :root {
@@ -677,7 +683,7 @@ select:focus { border-color: var(--cl-accent); }
         <span id="toggleSwitch" class="switch"></span>
         <div class="route-text">
           <span id="toggleTitle" class="route-title">全局默认：关闭</span>
-          <span id="toggleDesc" class="route-desc">新会话默认使用原生模型；对话内可用 /custom-llm on 快捷开启</span>
+          <span id="toggleDesc" class="route-desc">新会话默认使用原生模型；对话内可用 /agy-llm-dock on 快捷开启</span>
         </div>
       </div>
 
@@ -802,7 +808,7 @@ function renderSessions(data) {
     empty.className = 'empty-state';
     empty.textContent = all.length
       ? '没有匹配的会话'
-      : '未读取到会话列表。可在任意对话输入框输入 /custom-llm on 快速开启当前会话。';
+      : '未读取到会话列表。可在任意对话输入框输入 /agy-llm-dock on 快速开启当前会话。';
     container.appendChild(empty);
     return;
   }
@@ -890,8 +896,8 @@ function render(data, force = false) {
   document.getElementById('toggleWrap').setAttribute('aria-checked', String(globalOn));
   document.getElementById('toggleTitle').textContent = globalOn ? '全局默认：开启' : '全局默认：关闭';
   document.getElementById('toggleDesc').textContent = globalOn
-    ? '新会话默认使用第三方模型；对话内可用 /custom-llm off 单独关闭'
-    : '新会话默认使用原生模型；对话内可用 /custom-llm on 快捷开启';
+    ? '新会话默认使用第三方模型；对话内可用 /agy-llm-dock off 单独关闭'
+    : '新会话默认使用原生模型；对话内可用 /agy-llm-dock on 快捷开启';
 
   const defaultSelect = document.getElementById('defaultModelSelect');
   defaultSelect.innerHTML = '';
@@ -1097,15 +1103,15 @@ async function startServer() {
       app.api('/api/model/save', async (data) => handleApiPost('/api/model/save', data), 'POST');
       app.api('/api/model/delete', async (data) => handleApiPost('/api/model/delete', data), 'POST');
       app.run();
-      console.log('[custom-llm-panel] started via sidecar_sdk');
+      console.log('[agy-llm-dock-panel] started via sidecar_sdk');
       setInterval(() => {}, 1 << 30);
       return;
     } catch (err) {
-      console.error('[custom-llm-panel] sidecar_sdk unavailable, falling back to http:', err?.message || err);
+      console.error('[agy-llm-dock-panel] sidecar_sdk unavailable, falling back to http:', err?.message || err);
     }
   }
 
-  const port = Number(process.env.CUSTOM_LLM_PANEL_PORT || process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || 0);
+  const port = Number(getEnv('AGY_LLM_DOCK_PANEL_PORT', 'CUSTOM_LLM_PANEL_PORT') || process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || 0);
   const server = http.createServer(async (req, res) => {
     const urlPath = (req.url || '/').split('?')[0];
     if (req.method === 'GET' && urlPath === '/') {
@@ -1141,7 +1147,7 @@ async function startServer() {
 
   server.listen(port, '127.0.0.1', () => {
     const actualPort = server.address().port;
-    console.log(`[custom-llm-panel] listening on http://127.0.0.1:${actualPort}`);
+    console.log(`[agy-llm-dock-panel] listening on http://127.0.0.1:${actualPort}`);
   });
 }
 

@@ -5,19 +5,19 @@
   "env": {
     "NODE_USE_ENV_PROXY": "0"
   },
-  "display_name": "Custom LLM 控制台",
+  "display_name": "AGY LLM Dock 控制台",
   "description": "同步左侧会话列表，一键为每个会话独立开关第三方大模型并切换模型。",
   "has_web_ui": true,
   "agent_permissions": {
     "allows_user_interactions": false
   },
   "ui_config": {
-    "display_name": "Custom LLM 控制台",
+    "display_name": "AGY LLM Dock 控制台",
     "views": [
       {
         "path": "/",
         "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
-        "title": "Custom LLM 控制台"
+        "title": "AGY LLM Dock 控制台"
       }
     ]
   }

@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "custom_llm": {
+    "agy_llm_dock": {
       "command": "node",
       "args": [
         "-e",
