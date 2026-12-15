@@ -1,0 +1,23 @@
+{
+  "defaultModel": "deepseek",
+  "models": {
+    "deepseek": {
+      "apiUrl": "https://api.deepseek.com/v1",
+      "apiKey": "sk-your-deepseek-api-key",
+      "model": "deepseek-chat",
+      "timeoutMs": 120000
+    },
+    "openai": {
+      "apiUrl": "https://api.openai.com/v1",
+      "apiKey": "env:OPENAI_API_KEY",
+      "model": "gpt-4o-mini",
+      "timeoutMs": 120000
+    },
+    "local-ollama": {
+      "apiUrl": "http://127.0.0.1:11434/v1",
+      "apiKey": "ollama",
+      "model": "qwen2.5-coder:14b",
+      "timeoutMs": 180000
+    }
+  }
+}

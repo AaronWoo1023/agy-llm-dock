@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="16" y1="16" x2="112" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#06B6D4"/>
+    </linearGradient>
+  </defs>
+  <!-- Rounded square with ~10% outer margin for clean rendering on light & dark themes -->
+  <rect x="14" y="14" width="100" height="100" rx="24" fill="url(#bgGrad)"/>
+  <!-- Three connected nodes representing API URL -> Bridge -> Custom LLM -->
+  <path d="M42 64H86M64 40V88" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" opacity="0.45"/>
+  <path d="M44 46L64 64L84 46M44 82L64 64L84 82" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="44" cy="46" r="7" fill="#FFFFFF"/>
+  <circle cx="84" cy="46" r="7" fill="#FFFFFF"/>
+  <circle cx="44" cy="82" r="7" fill="#FFFFFF"/>
+  <circle cx="84" cy="82" r="7" fill="#FFFFFF"/>
+  <circle cx="64" cy="64" r="10" fill="#0F172A" stroke="#FFFFFF" stroke-width="5"/>
+</svg>

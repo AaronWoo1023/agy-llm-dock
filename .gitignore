@@ -1,0 +1,7 @@
+# Prevent accidentally committing API keys or local toggle state
+models.json
+state.json
+.env
+.env.*
+node_modules/
+.DS_Store
