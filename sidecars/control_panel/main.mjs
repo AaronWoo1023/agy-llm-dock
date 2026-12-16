@@ -8,6 +8,14 @@ const __dirname = path.dirname(__filename);
 const PLUGIN_ROOT = process.env.PLUGIN_ROOT || path.resolve(__dirname, '..', '..');
 const STATE_PATH = path.join(PLUGIN_ROOT, 'state.json');
 const DEFAULT_TIMEOUT_MS = 120_000;
+const VALID_EFFORTS = new Set(['default', 'off', 'low', 'medium', 'high']);
+
+function normalizeReasoningEffort(raw) {
+  const val = String(raw || '').trim().toLowerCase();
+  if (!val || val === 'default' || val === 'inherit' || val === 'reset') return 'default';
+  if (val === 'none' || val === 'off' || val === 'false') return 'off';
+  return VALID_EFFORTS.has(val) ? val : 'default';
+}
 
 function stripBom(text) {
   return String(text || '').replace(/^\uFEFF/, '');
@@ -59,6 +67,7 @@ function loadState() {
       sessions[cid] = {
         autoRoute: typeof entry.autoRoute === 'boolean' ? entry.autoRoute : false,
         model: typeof entry.model === 'string' ? entry.model.trim() : '',
+        reasoningEffort: normalizeReasoningEffort(entry.reasoningEffort ?? entry.reasoning_effort),
         label: typeof entry.label === 'string' ? entry.label.trim() : '',
         updatedAt: typeof entry.updatedAt === 'string' ? entry.updatedAt : '',
       };
@@ -95,6 +104,9 @@ function updateSessionOverride(payload) {
   state.sessions[cid] = {
     autoRoute: typeof payload?.autoRoute === 'boolean' ? payload.autoRoute : Boolean(prev.autoRoute),
     model: typeof payload?.model === 'string' ? payload.model.trim() : (prev.model || state.defaultModel || ''),
+    reasoningEffort: payload?.reasoningEffort !== undefined
+      ? normalizeReasoningEffort(payload.reasoningEffort)
+      : normalizeReasoningEffort(prev.reasoningEffort),
     label: typeof payload?.label === 'string' && payload.label.trim() ? payload.label.trim() : (prev.label || ''),
     updatedAt: new Date().toISOString(),
   };
@@ -139,13 +151,23 @@ function upsertModel(payload) {
 
   const raw = readRawModelsFile();
   const existing = raw.models[alias] || {};
-  raw.models[alias] = {
+  const effort = payload?.reasoningEffort !== undefined
+    ? normalizeReasoningEffort(payload.reasoningEffort)
+    : normalizeReasoningEffort(existing.reasoningEffort ?? existing.reasoning_effort);
+  const nextEntry = {
     ...existing,
     apiUrl,
     apiKey: apiKey || existing.apiKey || '',
     model,
     timeoutMs: Number(payload?.timeoutMs) > 0 ? Number(payload.timeoutMs) : (existing.timeoutMs || DEFAULT_TIMEOUT_MS),
   };
+  if (effort !== 'default') {
+    nextEntry.reasoningEffort = effort;
+  } else {
+    delete nextEntry.reasoningEffort;
+    delete nextEntry.reasoning_effort;
+  }
+  raw.models[alias] = nextEntry;
   if (!raw.defaultModel || payload?.setActive) {
     raw.defaultModel = alias;
   }
@@ -153,6 +175,22 @@ function upsertModel(payload) {
   if (payload?.setActive) {
     saveGlobalState({ defaultModel: alias });
   }
+}
+
+function updateModelEffort(alias, rawEffort) {
+  const name = String(alias || '').trim();
+  if (!name) throw new Error('缺少模型别名');
+  const raw = readRawModelsFile();
+  if (!raw.models[name]) throw new Error(`模型 ${name} 不存在于 models.json`);
+  const effort = normalizeReasoningEffort(rawEffort);
+  if (effort === 'default') {
+    delete raw.models[name].reasoningEffort;
+    delete raw.models[name].reasoning_effort;
+  } else {
+    raw.models[name].reasoningEffort = effort;
+    delete raw.models[name].reasoning_effort;
+  }
+  writeRawModelsFile(raw);
 }
 
 function deleteModel(alias) {
@@ -199,6 +237,7 @@ function loadCatalog() {
             apiKey: keyInfo.value,
             apiKeySource: keyInfo.source,
             model: String(entry.model || '').trim(),
+            reasoningEffort: normalizeReasoningEffort(entry.reasoningEffort ?? entry.reasoning_effort),
             timeoutMs: Number(entry.timeoutMs) > 0 ? Number(entry.timeoutMs) : DEFAULT_TIMEOUT_MS,
             origin: 'models.json',
           };
@@ -221,6 +260,7 @@ function loadCatalog() {
         apiKey: envKey,
         apiKeySource: envKey ? 'env:AGY_LLM_DOCK_API_KEY' : 'missing',
         model: envModel,
+        reasoningEffort: normalizeReasoningEffort(getEnv('AGY_LLM_DOCK_REASONING_EFFORT', 'CUSTOM_LLM_REASONING_EFFORT')),
         timeoutMs: DEFAULT_TIMEOUT_MS,
         origin: 'environment',
       };
@@ -308,6 +348,7 @@ async function getPublicStatus() {
       hasOverride,
       effectiveAutoRoute,
       model,
+      reasoningEffort: normalizeReasoningEffort(override?.reasoningEffort),
     });
   }
 
@@ -325,6 +366,7 @@ async function getPublicStatus() {
       hasOverride: true,
       effectiveAutoRoute: Boolean(override.autoRoute),
       model,
+      reasoningEffort: normalizeReasoningEffort(override?.reasoningEffort),
     });
   }
 
@@ -346,6 +388,7 @@ async function getPublicStatus() {
       alias: m.alias,
       model: m.model,
       apiUrl: m.apiUrl,
+      reasoningEffort: m.reasoningEffort || 'default',
       hasApiKey: Boolean(m.apiKey),
       apiKeySource: m.apiKeySource,
       origin: m.origin,
@@ -700,6 +743,32 @@ select:focus { border-color: var(--cl-accent); }
 }
 .field input:focus { border-color: var(--cl-accent); }
 .field input::placeholder { color: var(--cl-subtle); }
+.field select {
+  font: inherit;
+  font-size: 13px;
+  color: var(--cl-fg);
+  background: var(--cl-bg);
+  border: 1px solid var(--cl-border-strong);
+  border-radius: 8px;
+  padding: 0 24px 0 10px;
+  height: 34px;
+  outline: none;
+  width: 100%;
+  max-width: none;
+}
+.model-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.effort-select {
+  min-width: 96px !important;
+  max-width: 118px !important;
+  height: 28px !important;
+  font-size: 12px !important;
+  padding: 0 20px 0 8px !important;
+}
 .form-footer { margin-top: 14px; display: flex; justify-content: flex-end; gap: 8px; }
 .meta-foot { font-size: 11.5px; color: var(--cl-subtle); padding: 0 4px; word-break: break-all; }
 </style>
@@ -754,6 +823,16 @@ select:focus { border-color: var(--cl-accent); }
         <div class="field">
           <label for="fKey">API Key</label>
           <input id="fKey" type="password" placeholder="sk-... 或 env:OPENAI_API_KEY" />
+        </div>
+        <div class="field">
+          <label for="fEffort">默认思考深度</label>
+          <select id="fEffort">
+            <option value="default">默认（不传参）</option>
+            <option value="off">关闭（off / none）</option>
+            <option value="low">低（low）</option>
+            <option value="medium">中（medium）</option>
+            <option value="high">高（high）</option>
+          </select>
         </div>
       </div>
       <div class="form-footer">
@@ -926,7 +1005,10 @@ function renderSessions(data) {
     sub.className = 'session-sub';
     const timeText = formatShortTime(s.updateTime);
     const stateText = s.effectiveAutoRoute ? '已开启第三方模型' : '原生模型';
-    sub.textContent = (timeText ? timeText + ' · ' : '') + stateText;
+    const effortText = s.effectiveAutoRoute && s.reasoningEffort && s.reasoningEffort !== 'default'
+      ? ' · 思考: ' + s.reasoningEffort
+      : '';
+    sub.textContent = (timeText ? timeText + ' · ' : '') + stateText + effortText;
 
     meta.appendChild(titleRow);
     meta.appendChild(sub);
@@ -938,7 +1020,7 @@ function renderSessions(data) {
 
     if (data.models.length && s.effectiveAutoRoute) {
       const sel = document.createElement('select');
-      sel.style.minWidth = '126px';
+      sel.style.minWidth = '118px';
       for (const m of data.models) {
         const opt = document.createElement('option');
         opt.value = m.alias;
@@ -953,6 +1035,31 @@ function renderSessions(data) {
         label: s.title,
       });
       right.appendChild(sel);
+
+      const effSel = document.createElement('select');
+      effSel.className = 'effort-select';
+      effSel.title = '该会话的思考深度覆盖';
+      const effortOpts = [
+        ['default', '思考: 继承'],
+        ['off', '思考: 关闭'],
+        ['low', '思考: 低'],
+        ['medium', '思考: 中'],
+        ['high', '思考: 高'],
+      ];
+      for (const [val, text] of effortOpts) {
+        const opt = document.createElement('option');
+        opt.value = val;
+        opt.textContent = text;
+        if ((s.reasoningEffort || 'default') === val) opt.selected = true;
+        effSel.appendChild(opt);
+      }
+      effSel.onchange = (e) => updateSession({
+        conversationId: s.conversationId,
+        autoRoute: true,
+        reasoningEffort: e.target.value,
+        label: s.title,
+      });
+      right.appendChild(effSel);
     }
 
     row.appendChild(left);
@@ -1053,6 +1160,34 @@ function render(data, force = false) {
       item.appendChild(left);
 
       if (m.origin === 'models.json') {
+        const actions = document.createElement('div');
+        actions.className = 'model-actions';
+        actions.onclick = (e) => e.stopPropagation();
+
+        const effSel = document.createElement('select');
+        effSel.className = 'effort-select';
+        effSel.title = '模型默认思考深度';
+        const modelEffortOpts = [
+          ['default', '思考: 默认'],
+          ['off', '思考: 关闭'],
+          ['low', '思考: 低'],
+          ['medium', '思考: 中'],
+          ['high', '思考: 高'],
+        ];
+        for (const [val, text] of modelEffortOpts) {
+          const opt = document.createElement('option');
+          opt.value = val;
+          opt.textContent = text;
+          if ((m.reasoningEffort || 'default') === val) opt.selected = true;
+          effSel.appendChild(opt);
+        }
+        effSel.onchange = async (e) => {
+          const res = await api('/api/model/effort', 'POST', { alias: m.alias, reasoningEffort: e.target.value });
+          if (res.error) showToast(res.error, 'err');
+          else { render(res, true); showToast('已更新 ' + m.alias + ' 思考深度：' + e.target.value, 'ok'); }
+        };
+        actions.appendChild(effSel);
+
         const delBtn = document.createElement('button');
         delBtn.className = 'btn btn-ghost-danger';
         delBtn.type = 'button';
@@ -1063,7 +1198,8 @@ function render(data, force = false) {
           if (res.error) showToast(res.error, 'err');
           else { render(res, true); showToast('已删除模型 ' + m.alias, 'ok'); }
         };
-        item.appendChild(delBtn);
+        actions.appendChild(delBtn);
+        item.appendChild(actions);
       }
       modelList.appendChild(item);
     }
@@ -1117,7 +1253,8 @@ document.getElementById('saveModelBtn').onclick = async () => {
   const model = document.getElementById('fModel').value.trim();
   const apiUrl = document.getElementById('fUrl').value.trim();
   const apiKey = document.getElementById('fKey').value.trim();
-  const res = await api('/api/model/save', 'POST', { alias, model, apiUrl, apiKey, setActive: true });
+  const reasoningEffort = document.getElementById('fEffort').value;
+  const res = await api('/api/model/save', 'POST', { alias, model, apiUrl, apiKey, reasoningEffort, setActive: true });
   if (res.error) {
     showToast(res.error, 'err');
   } else {
@@ -1125,6 +1262,7 @@ document.getElementById('saveModelBtn').onclick = async () => {
     document.getElementById('fModel').value = '';
     document.getElementById('fUrl').value = '';
     document.getElementById('fKey').value = '';
+    document.getElementById('fEffort').value = 'default';
     setFormOpen(false);
     render(res, true);
     showToast('已保存并设为默认模型：' + alias, 'ok');
@@ -1156,6 +1294,10 @@ async function handleApiPost(urlPath, data) {
       upsertModel(data || {});
       return await getPublicStatus();
     }
+    if (urlPath === '/api/model/effort') {
+      updateModelEffort(data?.alias, data?.reasoningEffort);
+      return await getPublicStatus();
+    }
     if (urlPath === '/api/model/delete') {
       deleteModel(data?.alias);
       return await getPublicStatus();
@@ -1177,6 +1319,7 @@ async function startServer() {
       app.api('/api/session/update', async (data) => handleApiPost('/api/session/update', data), 'POST');
       app.api('/api/session/delete', async (data) => handleApiPost('/api/session/delete', data), 'POST');
       app.api('/api/model/save', async (data) => handleApiPost('/api/model/save', data), 'POST');
+      app.api('/api/model/effort', async (data) => handleApiPost('/api/model/effort', data), 'POST');
       app.api('/api/model/delete', async (data) => handleApiPost('/api/model/delete', data), 'POST');
       app.run();
       console.log('[agy-llm-dock-panel] started via sidecar_sdk');

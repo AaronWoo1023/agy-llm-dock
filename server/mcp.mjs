@@ -14,6 +14,18 @@ const MAX_MESSAGES_PER_SESSION = 40;
 
 /** @type {Map<string, { alias: string, systemPrompt?: string, messages: Array<{ role: string, content: string }>, updatedAt: number }>} */
 const chatSessions = new Map();
+/** @type {Set<string>} */
+const unsupportedEffortCache = new Set();
+
+const VALID_EFFORTS = new Set(['default', 'off', 'low', 'medium', 'high']);
+
+function normalizeReasoningEffort(raw) {
+  const val = String(raw || '').trim().toLowerCase();
+  if (!val || val === 'default' || val === 'inherit' || val === 'reset') return 'default';
+  if (val === 'none' || val === 'off' || val === 'false') return 'off';
+  if (VALID_EFFORTS.has(val)) return val;
+  return 'default';
+}
 
 function stripBom(text) {
   return String(text || '').replace(/^\uFEFF/, '');
@@ -47,6 +59,7 @@ function loadState() {
       sessions[cid] = {
         autoRoute: typeof entry.autoRoute === 'boolean' ? entry.autoRoute : false,
         model: typeof entry.model === 'string' ? entry.model.trim() : '',
+        reasoningEffort: normalizeReasoningEffort(entry.reasoningEffort ?? entry.reasoning_effort),
         label: typeof entry.label === 'string' ? entry.label.trim() : '',
         updatedAt: typeof entry.updatedAt === 'string' ? entry.updatedAt : '',
       };
@@ -139,6 +152,7 @@ function loadConfig() {
               apiKey: keyInfo.value,
               apiKeySource: keyInfo.source,
               model: String(entry.model || '').trim(),
+              reasoningEffort: normalizeReasoningEffort(entry.reasoningEffort ?? entry.reasoning_effort),
               timeoutMs: Number(entry.timeoutMs) > 0 ? Number(entry.timeoutMs) : DEFAULT_TIMEOUT_MS,
               systemPrompt: typeof entry.systemPrompt === 'string' ? entry.systemPrompt : undefined,
               headers: entry.headers && typeof entry.headers === 'object' ? entry.headers : undefined,
@@ -165,6 +179,7 @@ function loadConfig() {
         apiKey: envKey,
         apiKeySource: envKey ? 'env:AGY_LLM_DOCK_API_KEY' : 'missing',
         model: envModel,
+        reasoningEffort: normalizeReasoningEffort(getEnv('AGY_LLM_DOCK_REASONING_EFFORT', 'CUSTOM_LLM_REASONING_EFFORT')),
         timeoutMs: envTimeout > 0 ? envTimeout : DEFAULT_TIMEOUT_MS,
         origin: 'environment',
       };
@@ -185,6 +200,18 @@ function loadConfig() {
   return { configPath, configFileExists, configError, defaultModel, models, state };
 }
 
+function resolveEffectiveEffort(callEffort, sessionEffort, modelEffort) {
+  const callVal = normalizeReasoningEffort(callEffort);
+  if (callVal !== 'default') return { effort: callVal, source: 'call' };
+  const sessVal = normalizeReasoningEffort(sessionEffort);
+  if (sessVal !== 'default') return { effort: sessVal, source: 'session' };
+  const modelVal = normalizeReasoningEffort(modelEffort);
+  if (modelVal !== 'default') return { effort: modelVal, source: 'model' };
+  const envVal = normalizeReasoningEffort(getEnv('AGY_LLM_DOCK_REASONING_EFFORT', 'CUSTOM_LLM_REASONING_EFFORT'));
+  if (envVal !== 'default') return { effort: envVal, source: 'env' };
+  return { effort: 'default', source: 'default' };
+}
+
 function resolveSessionRouting(config, conversationId) {
   const cid = typeof conversationId === 'string' ? conversationId.trim() : '';
   const override = cid && config.state.sessions[cid] ? config.state.sessions[cid] : null;
@@ -193,6 +220,7 @@ function resolveSessionRouting(config, conversationId) {
     ? override.model
     : config.defaultModel;
   const activeEntry = preferredAlias ? config.models[preferredAlias] : null;
+  const effortInfo = resolveEffectiveEffort(null, override?.reasoningEffort, activeEntry?.reasoningEffort);
 
   return {
     conversationId: cid || null,
@@ -202,6 +230,9 @@ function resolveSessionRouting(config, conversationId) {
     effectiveAlias: activeEntry?.alias || null,
     effectiveModel: activeEntry?.model || null,
     apiUrl: activeEntry?.apiUrl || null,
+    effectiveReasoningEffort: effortInfo.effort,
+    reasoningEffortSource: effortInfo.source,
+    modelReasoningEffort: activeEntry?.reasoningEffort || 'default',
     label: override?.label || null,
     configuredCount: Object.keys(config.models).length,
   };
@@ -266,6 +297,20 @@ function extractMessageText(message) {
   return text || reasoning;
 }
 
+function isUnsupportedEffortError(status, errText) {
+  if (status !== 400 && status !== 422) return false;
+  const lower = String(errText || '').toLowerCase();
+  if (!lower.includes('reasoning_effort')) return false;
+  return (
+    lower.includes('unknown') ||
+    lower.includes('unsupported') ||
+    lower.includes('unrecognized') ||
+    lower.includes('not support') ||
+    lower.includes('extra_forbidden') ||
+    lower.includes('unexpected')
+  );
+}
+
 async function callOpenAICompatible(entry, messages, options = {}) {
   if (!entry.apiUrl) {
     throw new Error(`Model "${entry.alias}" is missing apiUrl.`);
@@ -275,6 +320,7 @@ async function callOpenAICompatible(entry, messages, options = {}) {
   }
 
   const endpoint = normalizeCompletionsUrl(entry.apiUrl);
+  const cacheKey = `${endpoint}::${entry.model}`;
   const headers = {
     'Content-Type': 'application/json',
     ...(entry.headers || {}),
@@ -295,50 +341,77 @@ async function callOpenAICompatible(entry, messages, options = {}) {
     payload.max_tokens = Math.floor(options.max_tokens);
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), entry.timeoutMs || DEFAULT_TIMEOUT_MS);
-
-  try {
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
-
-    const rawText = await response.text();
-    let data = null;
-    try {
-      data = rawText ? JSON.parse(rawText) : null;
-    } catch {
-      data = null;
-    }
-
-    if (!response.ok) {
-      const apiErr = data?.error?.message || data?.message || rawText.slice(0, 500) || response.statusText;
-      throw new Error(`HTTP ${response.status} from ${endpoint}: ${apiErr}`);
-    }
-
-    const choice = data?.choices?.[0];
-    const replyText = extractMessageText(choice?.message);
-    if (!replyText) {
-      throw new Error(`Model "${entry.model}" returned an empty response.`);
-    }
-
-    return {
-      replyText,
-      actualModel: data?.model || entry.model,
-      usage: data?.usage || null,
-      finishReason: choice?.finish_reason || null,
-    };
-  } catch (err) {
-    if (err.name === 'AbortError') {
-      throw new Error(`Request to ${endpoint} timed out after ${entry.timeoutMs || DEFAULT_TIMEOUT_MS}ms.`);
-    }
-    throw err;
-  } finally {
-    clearTimeout(timer);
+  const effectiveEffort = normalizeReasoningEffort(options.reasoning_effort);
+  let effortApplied = false;
+  if (effectiveEffort !== 'default' && !unsupportedEffortCache.has(cacheKey)) {
+    payload.reasoning_effort = effectiveEffort === 'off' ? 'none' : effectiveEffort;
+    effortApplied = true;
   }
+
+  const sendOnce = async (bodyObj) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), entry.timeoutMs || DEFAULT_TIMEOUT_MS);
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(bodyObj),
+        signal: controller.signal,
+      });
+      const rawText = await response.text();
+      let data = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        data = null;
+      }
+      return { response, rawText, data };
+    } catch (err) {
+      if (err.name === 'AbortError') {
+        throw new Error(`Request to ${endpoint} timed out after ${entry.timeoutMs || DEFAULT_TIMEOUT_MS}ms.`);
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  let attempt = await sendOnce(payload);
+  let effortFallback = false;
+
+  if (!attempt.response.ok && effortApplied) {
+    const apiErr = attempt.data?.error?.message || attempt.data?.message || attempt.rawText.slice(0, 500) || '';
+    if (isUnsupportedEffortError(attempt.response.status, apiErr)) {
+      logError(`reasoning_effort fallback: model=${entry.model} effort=${effectiveEffort} reason="${apiErr.slice(0, 120)}", retrying once without reasoning_effort`);
+      const retryPayload = { ...payload };
+      delete retryPayload.reasoning_effort;
+      attempt = await sendOnce(retryPayload);
+      if (attempt.response.ok) {
+        unsupportedEffortCache.add(cacheKey);
+        effortFallback = true;
+      }
+    }
+  }
+
+  if (!attempt.response.ok) {
+    const apiErr = attempt.data?.error?.message || attempt.data?.message || attempt.rawText.slice(0, 500) || attempt.response.statusText;
+    throw new Error(`HTTP ${attempt.response.status} from ${endpoint}: ${apiErr}`);
+  }
+
+  const choice = attempt.data?.choices?.[0];
+  const replyText = extractMessageText(choice?.message);
+  if (!replyText) {
+    throw new Error(`Model "${entry.model}" returned an empty response.`);
+  }
+
+  return {
+    replyText,
+    actualModel: attempt.data?.model || entry.model,
+    usage: attempt.data?.usage || null,
+    finishReason: choice?.finish_reason || null,
+    effectiveEffort: effortFallback ? 'default' : effectiveEffort,
+    effortFallback,
+  };
 }
 
 const TOOLS = [
@@ -375,6 +448,11 @@ const TOOLS = [
         model: {
           type: 'string',
           description: 'Optional model alias to bind specifically to this conversation.',
+        },
+        reasoning_effort: {
+          type: 'string',
+          enum: ['default', 'off', 'low', 'medium', 'high'],
+          description: 'Optional reasoning effort override for this conversation (default inherits model/env setting).',
         },
         label: {
           type: 'string',
@@ -434,6 +512,11 @@ const TOOLS = [
           type: 'integer',
           description: 'Optional maximum output tokens.',
         },
+        reasoning_effort: {
+          type: 'string',
+          enum: ['default', 'off', 'low', 'medium', 'high'],
+          description: 'Optional one-shot reasoning effort override for this call.',
+        },
       },
       required: ['prompt'],
       additionalProperties: false,
@@ -491,9 +574,13 @@ async function handleToolCall(name, args = {}) {
         resolvedAlias = entry.alias;
       }
       const prev = state.sessions[cid] || {};
+      const nextEffort = args.reasoning_effort !== undefined
+        ? normalizeReasoningEffort(args.reasoning_effort)
+        : (prev.reasoningEffort || 'default');
       state.sessions[cid] = {
         autoRoute: typeof args.auto_route === 'boolean' ? args.auto_route : (prev.autoRoute ?? true),
         model: resolvedAlias || prev.model || config.defaultModel || '',
+        reasoningEffort: nextEffort,
         label: (typeof args.label === 'string' && args.label.trim()) ? args.label.trim() : (prev.label || ''),
         updatedAt: new Date().toISOString(),
       };
@@ -518,6 +605,7 @@ async function handleToolCall(name, args = {}) {
       alias: entry.alias,
       model: entry.model,
       apiUrl: entry.apiUrl,
+      reasoningEffort: entry.reasoningEffort || 'default',
       isDefault: entry.alias === config.defaultModel,
       hasApiKey: Boolean(entry.apiKey),
       apiKeySource: entry.apiKeySource,
@@ -602,9 +690,17 @@ async function handleToolCall(name, args = {}) {
     }
     requestMessages.push(...history, { role: 'user', content: prompt });
 
+    const sessionOverride = conversationId ? config.state.sessions[conversationId] : null;
+    const effortInfo = resolveEffectiveEffort(
+      args.reasoning_effort,
+      sessionOverride?.reasoningEffort,
+      entry.reasoningEffort
+    );
+
     const result = await callOpenAICompatible(entry, requestMessages, {
       temperature: args.temperature,
       max_tokens: args.max_tokens,
+      reasoning_effort: effortInfo.effort,
     });
 
     if (sessionId) {
@@ -625,6 +721,9 @@ async function handleToolCall(name, args = {}) {
 
     const header = `> 🤖 **第三方模型 · ${entry.alias} (\`${result.actualModel}\`)**`;
     const metaParts = [`alias=${entry.alias}`, `model=${result.actualModel}`];
+    if (result.effectiveEffort && result.effectiveEffort !== 'default') {
+      metaParts.push(`effort=${result.effectiveEffort}`);
+    }
     if (sessionId) metaParts.push(`session=${sessionId}`);
     if (result.usage?.total_tokens != null) metaParts.push(`tokens=${result.usage.total_tokens}`);
 

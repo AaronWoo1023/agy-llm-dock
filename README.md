@@ -52,6 +52,7 @@ agy-llm-dock/
 - `AGY_LLM_DOCK_API_URL`（兼容旧变量 `CUSTOM_LLM_API_URL`）
 - `AGY_LLM_DOCK_API_KEY`（兼容旧变量 `CUSTOM_LLM_API_KEY`）
 - `AGY_LLM_DOCK_MODEL`（兼容旧变量 `CUSTOM_LLM_MODEL`）
+- `AGY_LLM_DOCK_REASONING_EFFORT`（可选：`default` / `off` / `low` / `medium` / `high`）
 - `AGY_LLM_DOCK_CONFIG_PATH`（可选，兼容 `CUSTOM_LLM_CONFIG_PATH`）
 
 ## 统一斜杠命令 `/agy-llm-dock`
@@ -60,6 +61,7 @@ agy-llm-dock/
 - `/agy-llm-dock on [模型别名]`：为当前会话开启第三方模型
 - `/agy-llm-dock off`：关闭当前会话的第三方模型，切回原生模型
 - `/agy-llm-dock use <模型别名>`：为当前会话切换指定模型
+- `/agy-llm-dock effort [default|off|low|medium|high]`：查看或设置当前会话的思考深度
 - `/agy-llm-dock list`：查看所有已配置模型
 - `/agy-llm-dock reset`：清空当前会话的多轮记忆
 - `/agy-llm-dock help`：查看命令帮助

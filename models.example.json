@@ -5,6 +5,7 @@
       "apiUrl": "https://api.deepseek.com/v1",
       "apiKey": "sk-your-deepseek-api-key",
       "model": "deepseek-chat",
+      "reasoningEffort": "medium",
       "timeoutMs": 120000
     },
     "openai": {
