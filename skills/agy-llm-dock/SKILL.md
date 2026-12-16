@@ -1,6 +1,6 @@
 ---
 name: agy-llm-dock
-description: 统一管理与调用第三方 OpenAI 兼容大模型（AGY LLM Dock）。支持 /agy-llm-dock status、on [模型]、off、use <模型>、list、reset、help 等参数。
+description: 统一管理与调用第三方 OpenAI 兼容大模型（AGY LLM Dock），支持图片与音频多模态输入。支持 /agy-llm-dock status、on [模型]、off、use <模型>、effort、list、reset、help 等参数。
 ---
 
 # /agy-llm-dock — AGY LLM Dock 统一命令
@@ -30,7 +30,7 @@ description: 统一管理与调用第三方 OpenAI 兼容大模型（AGY LLM Doc
    - 带档位参数时调用 `agy_llm_dock_set_session_routing`（传入 `conversation_id` 与 `reasoning_effort`）并简洁确认。
 2. **`on [模型别名]` 或 `use <模型别名>`**：
    - 调用 `agy_llm_dock_set_session_routing`：`conversation_id` = 当前 `Conversation ID`，`auto_route: true`，若带模型别名则传入 `model`，并附带 4-12 字的简短会话 `label`。
-   - 一句话确认已为当前会话开启及生效的模型；若用户在命令后还附带了问题，直接调用 `agy_llm_dock_chat`（带 `conversation_id`）并以 `> 🤖 **第三方模型 · <alias> (`<model>`)**` 开头呈现回复。
+   - 一句话确认已为当前会话开启及生效的模型；若用户在命令后还附带了问题，直接调用 `agy_llm_dock_chat`（带 `conversation_id`）并以 `> <ICON> **第三方模型 · <alias> (`<model>`)**`（`deepseek` 用 `🐋`，其他用 `✦`）开头呈现回复。
 3. **`off`**：
    - 调用 `agy_llm_dock_set_session_routing`：`conversation_id` = 当前 `Conversation ID`，`auto_route: false`。
    - 一句话确认当前会话已切回 Antigravity 原生模型。
@@ -40,5 +40,9 @@ description: 统一管理与调用第三方 OpenAI 兼容大模型（AGY LLM Doc
    - 调用 `agy_llm_dock_reset_session`，传入 `session_id` = 当前 `Conversation ID`，确认已清空本会话多轮上下文。
 6. **`help`**：
    - 直接输出命令速查表及控制台入口 `[AGY LLM Dock 控制台](sidecar://agy-llm-dock/control_panel/)`。
-7. **直接提问调用**：
-   - 如果用户直接在 `/agy-llm-dock <问题>` 后跟自然语言问题（不匹配上述子命令），直接调用 `agy_llm_dock_chat`（传入 `conversation_id`）并以 `> 🤖 **第三方模型 · <alias> (`<model>`)**` 开头回答。
+7. **直接提问与多模态调用**：
+   - 如果用户直接在 `/agy-llm-dock <问题>` 后跟自然语言问题（不匹配上述子命令），直接调用 `agy_llm_dock_chat`（传入 `conversation_id`）并以 `> <ICON> **第三方模型 · <alias> (`<model>`)**`（`deepseek` 用 `🐋`，其他用 `✦`）开头回答。
+   - 若用户附带图片或音频（本地路径、HTTP(S) 图片链接或 `data:` URI），直接通过 `images`、`image_detail`（`auto|low|high`）和 `audio`（`.wav`/`.mp3`）参数传入 `agy_llm_dock_chat`：
+     - 对比多张截图：`{ "prompt": "对比这两张界面的差异", "images": ["C:/tmp/a.png", "C:/tmp/b.png"], "image_detail": "high" }`
+     - 仅发图片（可省略 `prompt`）：`{ "images": ["C:/tmp/screenshot.png"] }`
+     - 音频转写/分析：`{ "prompt": "请逐句转写这段音频", "audio": ["C:/tmp/voice.mp3"] }`

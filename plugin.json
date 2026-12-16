@@ -1,8 +1,8 @@
 {
   "name": "agy-llm-dock",
   "displayName": "AGY LLM Dock",
-  "version": "0.6.0",
-  "description": "Use any third-party OpenAI-compatible LLM in Antigravity by configuring only API URL, API Key, and model name, with per-session routing and a visual control panel.",
+  "version": "0.7.0",
+  "description": "Use any third-party OpenAI-compatible LLM (text & multimodal images/audio) in Antigravity by configuring only API URL, API Key, and model name, with per-session routing and a visual control panel.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "/agy-llm-dock status",

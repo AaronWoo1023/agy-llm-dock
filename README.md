@@ -6,7 +6,8 @@
 
 - **零依赖**：纯 Node.js（Node 18+ / 24+ 内置 `fetch`），无需 `npm install`。
 - **按会话精确控制**：全局默认关闭，可在控制台勾选任意左侧会话独立开启，或在对话内通过 `/agy-llm-dock on` / `off` 一键切换，不同会话可绑定不同模型。
-- **全任务路由 + 醒目标识**：开启后所有任务走第三方模型，回复自动带 `> 🤖 **第三方模型 · <别名> (`<模型名>`)**` 标识。
+- **全任务路由 + 醒目标识**：开启后所有任务走第三方模型，回复自动带 `> <ICON> **第三方模型 · <别名> (`<模型名>`)**` 标识（`deepseek` 模型自动显示 `🐋`，其他模型显示 `✦`）。
+- **多模态输入（图片 / 音频）**：支持通过 `images`（本地路径 / HTTP(S) URL / `data:` URI，支持 `image_detail` 精度）和 `audio`（本地 `.wav` / `.mp3` 或 `data:` URI）发送多模态消息，自动检测 MIME 与大小限制，且多轮历史仅存紧凑占位文本避免 base64 膨胀。
 - **可视化控制台**：同步左侧会话列表，支持搜索过滤、单会话开关、多模型切换与界面增删模型配置。
 - **热读取 & 密钥安全**：修改 `models.json` 即时生效；工具输出绝不暴露明文 Key；支持 `"env:VAR_NAME"` 引用系统环境变量。
 
@@ -20,7 +21,8 @@ agy-llm-dock/
 ├── rules/
 │   └── AGENTS.md                   # 按会话全任务路由规则
 ├── server/
-│   └── mcp.mjs                     # 零依赖 MCP 服务端 (stdio JSON-RPC 2.0)
+│   ├── mcp.mjs                     # 零依赖 MCP 服务端 (stdio JSON-RPC 2.0)
+│   └── media.mjs                   # 零依赖多模态媒体解析与 MIME 检测模块
 ├── sidecars/
 │   └── control_panel/
 │       ├── sidecar.json            # Sidecar Web UI 声明
@@ -53,7 +55,19 @@ agy-llm-dock/
 - `AGY_LLM_DOCK_API_KEY`（兼容旧变量 `CUSTOM_LLM_API_KEY`）
 - `AGY_LLM_DOCK_MODEL`（兼容旧变量 `CUSTOM_LLM_MODEL`）
 - `AGY_LLM_DOCK_REASONING_EFFORT`（可选：`default` / `off` / `low` / `medium` / `high`）
+- `AGY_LLM_DOCK_MAX_MEDIA_MB`（可选，单个多模态文件体积上限，单位 MB，默认 `20`）
 - `AGY_LLM_DOCK_CONFIG_PATH`（可选，兼容 `CUSTOM_LLM_CONFIG_PATH`）
+
+## 多模态支持（图片 / 音频）
+
+`agy_llm_dock_chat` 支持 OpenAI 兼容多模态消息格式：
+
+- **`images`**（`string[]`，可选）：支持本地文件路径（相对/绝对/`file://`）、HTTP(S) URL 或 `data:image/...` URI（支持 PNG/JPEG/GIF/WEBP/BMP，自动按文件魔数 + 扩展名识别 MIME）。
+- **`image_detail`**（`"auto" | "low" | "high"`，可选）：控制所有图片的视觉解析精度，默认 `auto`。
+- **`audio`**（`string[]`，可选）：支持本地 `.wav`/`.mp3` 路径或 `data:audio/wav|mp3;base64,...` URI（按 OpenAI `input_audio` 规范编码）。
+- **`prompt`**（`string`，多模态时可省略）：仅传入 `images`/`audio` 时会自动附带默认提示词。
+- **多轮记忆优化**：当前轮发送完整多模态内容，写入历史记忆时自动压缩为文本占位（如 `[附带 1 张图片: screenshot.png]`），避免后续轮次重复携带巨型 base64。
+- **不支持多模态的模型**：若上游模型返回 400/415/422 拒收多模态内容，会给出明确错误提示，建议切换支持视觉/音频的模型。
 
 ## 统一斜杠命令 `/agy-llm-dock`
 

@@ -1,12 +1,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  buildUserMessageContent,
+  isMultimodalRejection,
+  resolveAudios,
+  resolveImages,
+  summarizeForHistory,
+} from './media.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PLUGIN_ROOT = process.env.PLUGIN_ROOT || path.resolve(__dirname, '..');
 const STATE_PATH = path.join(PLUGIN_ROOT, 'state.json');
-const SERVER_INFO = { name: 'agy-llm-dock', version: '0.6.0' };
+const SERVER_INFO = { name: 'agy-llm-dock', version: '0.7.0' };
 const DEFAULT_PROTOCOL_VERSION = '2024-11-05';
 const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_SESSIONS = 100;
@@ -395,6 +402,19 @@ async function callOpenAICompatible(entry, messages, options = {}) {
 
   if (!attempt.response.ok) {
     const apiErr = attempt.data?.error?.message || attempt.data?.message || attempt.rawText.slice(0, 500) || attempt.response.statusText;
+    if (options.hasMultimodal && isMultimodalRejection(attempt.response.status, apiErr)) {
+      const mediaDesc = [
+        options.imageCount ? `${options.imageCount} 张图片` : '',
+        options.audioCount ? `${options.audioCount} 个音频` : '',
+      ].filter(Boolean).join(' + ');
+      const err = new Error(
+        `模型 "${entry.model}" 可能不支持本次多模态输入（HTTP ${attempt.response.status}，收到 ${mediaDesc || '多模态内容'}）。` +
+        `建议改用支持视觉/音频的模型（如 gpt-4o / claude-3.5-sonnet / gemini-2.0-flash 等），或移除 images/audio 参数。` +
+        `原始响应: ${apiErr.slice(0, 400)}`
+      );
+      err.code = 'MULTIMODAL_UNSUPPORTED';
+      throw err;
+    }
     throw new Error(`HTTP ${attempt.response.status} from ${endpoint}: ${apiErr}`);
   }
 
@@ -480,13 +500,28 @@ const TOOLS = [
   {
     name: 'agy_llm_dock_chat',
     description:
-      'Send a single-turn or multi-turn prompt to a configured third-party OpenAI-compatible LLM. Pass conversation_id to automatically use that conversation\'s assigned model and isolated memory.',
+      'Send a single-turn or multi-turn text/multimodal prompt (images and/or wav/mp3 audio) to a configured third-party OpenAI-compatible LLM. Pass conversation_id to automatically use that conversation\'s assigned model and isolated memory.',
     inputSchema: {
       type: 'object',
       properties: {
         prompt: {
           type: 'string',
-          description: 'The user prompt to send to the third-party model.',
+          description: 'The user text prompt to send to the third-party model. Optional when images or audio are provided.',
+        },
+        images: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional list of images. Each item can be a local file path (absolute/relative or file:// URI), HTTP(S) URL, or data:image/... URI.',
+        },
+        image_detail: {
+          type: 'string',
+          enum: ['auto', 'low', 'high'],
+          description: 'Optional vision detail level applied to all images (default: auto).',
+        },
+        audio: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional list of audio clips. Each item can be a local .wav/.mp3 path or data:audio/wav|mp3;base64,... URI.',
         },
         conversation_id: {
           type: 'string',
@@ -518,7 +553,6 @@ const TOOLS = [
           description: 'Optional one-shot reasoning effort override for this call.',
         },
       },
-      required: ['prompt'],
       additionalProperties: false,
     },
   },
@@ -665,9 +699,21 @@ async function handleToolCall(name, args = {}) {
 
   if (name === 'agy_llm_dock_chat') {
     const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
-    if (!prompt) {
-      throw new Error('Parameter "prompt" must be a non-empty string.');
+    const rawImages = Array.isArray(args.images) ? args.images : [];
+    const rawAudios = Array.isArray(args.audio) ? args.audio : [];
+
+    if (!prompt && rawImages.length === 0 && rawAudios.length === 0) {
+      throw new Error('At least one of "prompt", "images", or "audio" must be provided.');
     }
+
+    const images = await resolveImages(rawImages, args.image_detail || 'auto', process.cwd());
+    const audios = await resolveAudios(rawAudios, process.cwd());
+    if (!prompt && images.length === 0 && audios.length === 0) {
+      throw new Error('At least one non-empty "prompt", "images", or "audio" item must be provided.');
+    }
+
+    const userContent = buildUserMessageContent({ prompt, images, audios });
+    const hasMultimodal = Array.isArray(userContent);
 
     const config = loadConfig();
     const conversationId = typeof args.conversation_id === 'string' ? args.conversation_id.trim() : '';
@@ -688,7 +734,7 @@ async function handleToolCall(name, args = {}) {
     if (effectiveSystemPrompt) {
       requestMessages.push({ role: 'system', content: effectiveSystemPrompt });
     }
-    requestMessages.push(...history, { role: 'user', content: prompt });
+    requestMessages.push(...history, { role: 'user', content: userContent });
 
     const sessionOverride = conversationId ? config.state.sessions[conversationId] : null;
     const effortInfo = resolveEffectiveEffort(
@@ -701,12 +747,18 @@ async function handleToolCall(name, args = {}) {
       temperature: args.temperature,
       max_tokens: args.max_tokens,
       reasoning_effort: effortInfo.effort,
+      hasMultimodal,
+      imageCount: images.length,
+      audioCount: audios.length,
     });
 
     if (sessionId) {
+      const historyUserContent = hasMultimodal
+        ? summarizeForHistory({ prompt, images, audios })
+        : prompt;
       const updatedMessages = [
         ...history,
-        { role: 'user', content: prompt },
+        { role: 'user', content: historyUserContent },
         { role: 'assistant', content: result.replyText },
       ].slice(-MAX_MESSAGES_PER_SESSION);
 
@@ -719,11 +771,17 @@ async function handleToolCall(name, args = {}) {
       pruneSessions();
     }
 
-    const header = `> 🤖 **第三方模型 · ${entry.alias} (\`${result.actualModel}\`)**`;
+    const actualModel = result.actualModel ?? '';
+    const icon = `${entry.alias ?? ''} ${actualModel}`.toLowerCase().includes('deepseek')
+      ? '🐋'
+      : '✦';
+    const header = `> ${icon} **第三方模型 · ${entry.alias} (\`${actualModel}\`)**`;
     const metaParts = [`alias=${entry.alias}`, `model=${result.actualModel}`];
     if (result.effectiveEffort && result.effectiveEffort !== 'default') {
       metaParts.push(`effort=${result.effectiveEffort}`);
     }
+    if (images.length > 0) metaParts.push(`images=${images.length}`);
+    if (audios.length > 0) metaParts.push(`audio=${audios.length}`);
     if (sessionId) metaParts.push(`session=${sessionId}`);
     if (result.usage?.total_tokens != null) metaParts.push(`tokens=${result.usage.total_tokens}`);
 
