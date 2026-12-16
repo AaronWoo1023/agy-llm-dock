@@ -25,7 +25,7 @@ function logError(message, detail) {
 }
 
 function loadState() {
-  const defaults = { defaultAutoRoute: false, defaultModel: '', sessions: {} };
+  const defaults = { defaultAutoRoute: false, defaultModel: '', lastActiveConversationId: '', sessions: {} };
   if (!fs.existsSync(STATE_PATH)) {
     return defaults;
   }
@@ -37,6 +37,9 @@ function loadState() {
     const defaultModel = typeof parsed?.defaultModel === 'string'
       ? parsed.defaultModel.trim()
       : (typeof parsed?.activeModel === 'string' ? parsed.activeModel.trim() : '');
+    const lastActiveConversationId = typeof parsed?.lastActiveConversationId === 'string'
+      ? parsed.lastActiveConversationId.trim()
+      : '';
     const rawSessions = parsed?.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {};
     const sessions = {};
     for (const [cid, entry] of Object.entries(rawSessions)) {
@@ -48,7 +51,7 @@ function loadState() {
         updatedAt: typeof entry.updatedAt === 'string' ? entry.updatedAt : '',
       };
     }
-    return { defaultAutoRoute, defaultModel, sessions };
+    return { defaultAutoRoute, defaultModel, lastActiveConversationId, sessions };
   } catch {
     return defaults;
   }
@@ -59,6 +62,18 @@ function saveState(nextState) {
   fs.writeFileSync(tmpPath, `${JSON.stringify(nextState, null, 2)}\n`, 'utf8');
   fs.renameSync(tmpPath, STATE_PATH);
   return nextState;
+}
+
+function touchActiveConversation(conversationId) {
+  const cid = typeof conversationId === 'string' ? conversationId.trim() : '';
+  if (!cid) return;
+  try {
+    const state = loadState();
+    if (state.lastActiveConversationId !== cid) {
+      state.lastActiveConversationId = cid;
+      saveState(state);
+    }
+  } catch {}
 }
 
 function resolveApiKey(rawKey) {
@@ -443,6 +458,7 @@ const TOOLS = [
 
 async function handleToolCall(name, args = {}) {
   if (name === 'agy_llm_dock_get_routing_state') {
+    touchActiveConversation(args.conversation_id);
     const config = loadConfig();
     const routing = resolveSessionRouting(config, args.conversation_id);
     return {
@@ -462,6 +478,7 @@ async function handleToolCall(name, args = {}) {
     }
     const config = loadConfig();
     const state = loadState();
+    state.lastActiveConversationId = cid;
 
     if (args.reset === true) {
       delete state.sessions[cid];
@@ -566,6 +583,7 @@ async function handleToolCall(name, args = {}) {
 
     const config = loadConfig();
     const conversationId = typeof args.conversation_id === 'string' ? args.conversation_id.trim() : '';
+    touchActiveConversation(conversationId);
     const entry = resolveModelEntry(config, args.model, conversationId);
     const sessionId = (typeof args.session_id === 'string' && args.session_id.trim())
       ? args.session_id.trim()

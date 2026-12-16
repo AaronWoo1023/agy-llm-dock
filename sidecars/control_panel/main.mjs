@@ -39,7 +39,7 @@ function resolveApiKey(rawKey) {
 }
 
 function loadState() {
-  const defaults = { defaultAutoRoute: false, defaultModel: '', sessions: {} };
+  const defaults = { defaultAutoRoute: false, defaultModel: '', lastActiveConversationId: '', sessions: {} };
   if (!fs.existsSync(STATE_PATH)) return defaults;
   try {
     const parsed = JSON.parse(stripBom(fs.readFileSync(STATE_PATH, 'utf8')));
@@ -49,6 +49,9 @@ function loadState() {
     const defaultModel = typeof parsed?.defaultModel === 'string'
       ? parsed.defaultModel.trim()
       : (typeof parsed?.activeModel === 'string' ? parsed.activeModel.trim() : '');
+    const lastActiveConversationId = typeof parsed?.lastActiveConversationId === 'string'
+      ? parsed.lastActiveConversationId.trim()
+      : '';
     const rawSessions = parsed?.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {};
     const sessions = {};
     for (const [cid, entry] of Object.entries(rawSessions)) {
@@ -60,7 +63,7 @@ function loadState() {
         updatedAt: typeof entry.updatedAt === 'string' ? entry.updatedAt : '',
       };
     }
-    return { defaultAutoRoute, defaultModel, sessions };
+    return { defaultAutoRoute, defaultModel, lastActiveConversationId, sessions };
   } catch {
     return defaults;
   }
@@ -78,6 +81,7 @@ function saveGlobalState(patch) {
   const next = {
     defaultAutoRoute: typeof patch?.defaultAutoRoute === 'boolean' ? patch.defaultAutoRoute : prev.defaultAutoRoute,
     defaultModel: typeof patch?.defaultModel === 'string' ? patch.defaultModel.trim() : prev.defaultModel,
+    lastActiveConversationId: prev.lastActiveConversationId || '',
     sessions: prev.sessions,
   };
   return writeState(next);
@@ -331,6 +335,8 @@ async function getPublicStatus() {
   return {
     defaultAutoRoute: catalog.state.defaultAutoRoute,
     defaultAlias: catalog.defaultAlias,
+    lastActiveConversationId: catalog.state.lastActiveConversationId || '',
+    envConversationId: (process.env.AGY_LLM_DOCK_CONVERSATION_ID || process.env.ANTIGRAVITY_CONVERSATION_ID || '').trim(),
     configPath: catalog.configPath,
     configFileExists: catalog.configFileExists,
     configError: catalog.configError,
@@ -543,11 +549,33 @@ select:focus { border-color: var(--cl-accent); }
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 16px;
+  padding: 10px 16px 10px 13px;
+  border-left: 3px solid transparent;
   border-bottom: 1px solid var(--cl-border);
+  transition: background 0.14s ease, border-color 0.14s ease;
 }
 .session-row:last-child { border-bottom: none; }
 .session-row.enabled { background: var(--cl-ok-soft); }
+.session-row.current {
+  background: linear-gradient(90deg, var(--cl-accent-soft), transparent 85%);
+  border-left-color: var(--cl-accent);
+}
+.session-row.current.enabled {
+  background: linear-gradient(90deg, var(--cl-accent-soft) 0%, var(--cl-ok-soft) 100%);
+  border-left-color: var(--cl-accent);
+}
+.session-row.current .session-label {
+  font-weight: 600;
+}
+.badge-current {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--cl-accent);
+  color: #ffffff;
+  flex-shrink: 0;
+}
 .session-left {
   display: flex;
   align-items: center;
@@ -700,17 +728,6 @@ select:focus { border-color: var(--cl-accent); }
     <section class="section">
       <div class="section-head">
         <div class="section-title-group">
-          <span class="section-title">会话列表</span>
-          <span id="sessionCount" class="count-pill">0</span>
-        </div>
-        <input id="sessionSearch" class="search-input" placeholder="搜索会话标题…" />
-      </div>
-      <div id="sessionList" class="session-scroll"></div>
-    </section>
-
-    <section class="section">
-      <div class="section-head">
-        <div class="section-title-group">
           <span class="section-title">模型列表</span>
           <span id="modelCount" class="count-pill">0</span>
         </div>
@@ -743,6 +760,17 @@ select:focus { border-color: var(--cl-accent); }
         <button id="cancelFormBtn" class="btn" type="button">取消</button>
         <button id="saveModelBtn" class="btn btn-primary" type="button">保存并设为默认</button>
       </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <div class="section-title-group">
+          <span class="section-title">会话列表</span>
+          <span id="sessionCount" class="count-pill">0</span>
+        </div>
+        <input id="sessionSearch" class="search-input" placeholder="搜索会话标题…" />
+      </div>
+      <div id="sessionList" class="session-scroll"></div>
     </section>
 
     <div id="configPathHint" class="meta-foot"></div>
@@ -791,12 +819,52 @@ function formatShortTime(iso) {
   return mm + '-' + dd + ' ' + hh + ':' + mi;
 }
 
+function parseTs(iso) {
+  const n = Date.parse(iso || '');
+  return Number.isFinite(n) ? n : 0;
+}
+
+function resolveActiveConversationId(data) {
+  const list = data.sessions || [];
+  if (!list.length) return null;
+  const byId = new Map(list.map((s) => [s.conversationId, s]));
+  const params = new URLSearchParams(window.location.search || '');
+  const explicitId = (
+    params.get('conversationId') ||
+    params.get('sessionId') ||
+    data.envConversationId ||
+    ''
+  ).trim();
+  const mcpId = (data.lastActiveConversationId || '').trim();
+  const running = list.filter((s) => s.isRunning);
+  const newest = (arr) => [...arr].sort((a, b) =>
+    parseTs(b.updateTime) - parseTs(a.updateTime) || a.conversationId.localeCompare(b.conversationId)
+  )[0];
+
+  const picked =
+    (explicitId && byId.get(explicitId)) ||
+    (mcpId && byId.get(mcpId)) ||
+    (running.length === 1 ? running[0] : null) ||
+    (running.length > 1 ? newest(running) : null) ||
+    newest(list);
+
+  return picked ? picked.conversationId : null;
+}
+
 function renderSessions(data) {
   const all = data.sessions || [];
+  const activeId = resolveActiveConversationId(data);
+  const sorted = [...all].sort((a, b) => {
+    const aCur = a.conversationId === activeId ? 1 : 0;
+    const bCur = b.conversationId === activeId ? 1 : 0;
+    if (aCur !== bCur) return bCur - aCur;
+    return parseTs(b.updateTime) - parseTs(a.updateTime) || a.conversationId.localeCompare(b.conversationId);
+  });
+
   const q = searchQuery.trim().toLowerCase();
   const filtered = q
-    ? all.filter((s) => (s.title || '').toLowerCase().includes(q) || s.conversationId.toLowerCase().includes(q))
-    : all;
+    ? sorted.filter((s) => (s.title || '').toLowerCase().includes(q) || s.conversationId.toLowerCase().includes(q))
+    : sorted;
 
   const enabledCount = all.filter((s) => s.effectiveAutoRoute).length;
   document.getElementById('sessionCount').textContent = enabledCount + ' / ' + all.length + ' 已开启';
@@ -814,8 +882,10 @@ function renderSessions(data) {
   }
 
   for (const s of filtered) {
+    const isCurrent = s.conversationId === activeId;
     const row = document.createElement('div');
-    row.className = 'session-row' + (s.effectiveAutoRoute ? ' enabled' : '');
+    row.className = 'session-row' + (isCurrent ? ' current' : '') + (s.effectiveAutoRoute ? ' enabled' : '');
+    if (isCurrent) row.setAttribute('aria-current', 'true');
 
     const left = document.createElement('div');
     left.className = 'session-left';
@@ -834,6 +904,12 @@ function renderSessions(data) {
 
     const titleRow = document.createElement('div');
     titleRow.className = 'session-title-row';
+    if (isCurrent) {
+      const curBadge = document.createElement('span');
+      curBadge.className = 'badge-current';
+      curBadge.textContent = '当前';
+      titleRow.appendChild(curBadge);
+    }
     if (s.isRunning) {
       const dot = document.createElement('span');
       dot.className = 'live-dot';
