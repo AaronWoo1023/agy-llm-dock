@@ -8,7 +8,7 @@
 - **按会话精确控制**：全局默认关闭，可在控制台勾选任意左侧会话独立开启，或在对话内通过 `/agy-llm-dock on` / `off` 一键切换，不同会话可绑定不同模型。
 - **全任务路由 + 醒目标识**：开启后所有任务走第三方模型，回复自动带 `> <ICON> **第三方模型 · <别名> (`<模型名>`)**` 标识（`deepseek` 模型自动显示 `🐋`，其他模型显示 `✦`）。
 - **多模态输入（图片 / 音频）**：支持通过 `images`（本地路径 / HTTP(S) URL / `data:` URI，支持 `image_detail` 精度）和 `audio`（本地 `.wav` / `.mp3` 或 `data:` URI）发送多模态消息，自动检测 MIME 与大小限制，且多轮历史仅存紧凑占位文本避免 base64 膨胀。
-- **可视化控制台**：同步左侧会话列表，支持搜索过滤、单会话开关、多模型切换与界面增删模型配置。
+- **左侧边栏独立入口 + 可视化控制台**：通过 Antigravity MCP App (`global` entrypoint) 直接在左侧导航栏显示 **AGY LLM Dock** 入口，点击即可全页管理全局/单会话开关、模型切换、思考深度与模型端点配置。
 - **热读取 & 密钥安全**：修改 `models.json` 即时生效；工具输出绝不暴露明文 Key；支持 `"env:VAR_NAME"` 引用系统环境变量。
 
 ## 目录结构
@@ -21,8 +21,11 @@ agy-llm-dock/
 ├── rules/
 │   └── AGENTS.md                   # 按会话全任务路由规则
 ├── server/
-│   ├── mcp.mjs                     # 零依赖 MCP 服务端 (stdio JSON-RPC 2.0)
-│   └── media.mjs                   # 零依赖多模态媒体解析与 MIME 检测模块
+│   ├── mcp.mjs                     # 零依赖 MCP 服务端 (stdio JSON-RPC 2.0 + MCP App)
+│   ├── media.mjs                   # 零依赖多模态媒体解析与 MIME 检测模块
+│   └── store.mjs                   # 共享状态、模型配置与会话同步模块
+├── ui/
+│   └── panel.html                  # 左侧边栏 MCP App 单文件可视化控制台
 ├── sidecars/
 │   └── control_panel/
 │       ├── sidecar.json            # Sidecar Web UI 声明

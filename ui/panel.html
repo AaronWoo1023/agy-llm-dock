@@ -1,0 +1,1106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>AGY LLM Dock</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg-primary: var(--color-background-primary, #f6f7f9);
+  --bg-secondary: var(--color-background-secondary, #ffffff);
+  --bg-tertiary: var(--color-background-tertiary, #eef1f5);
+  --bg-info: var(--color-background-info, rgba(37, 99, 235, 0.1));
+  --bg-success: var(--color-background-success, rgba(22, 163, 74, 0.14));
+  --bg-danger: var(--color-background-danger, rgba(220, 38, 38, 0.12));
+  --text-primary: var(--color-text-primary, #111827);
+  --text-secondary: var(--color-text-secondary, #5b6472);
+  --text-tertiary: var(--color-text-tertiary, #8a94a6);
+  --text-info: var(--color-text-info, #2563eb);
+  --text-success: var(--color-text-success, #16a34a);
+  --text-danger: var(--color-text-danger, #dc2626);
+  --border-primary: var(--color-border-primary, rgba(17, 24, 39, 0.14));
+  --border-secondary: var(--color-border-secondary, rgba(17, 24, 39, 0.08));
+  --ring-primary: var(--color-ring-primary, #2563eb);
+  --font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+:root[data-theme="dark"] {
+  --bg-primary: var(--color-background-primary, #0f1117);
+  --bg-secondary: var(--color-background-secondary, #161922);
+  --bg-tertiary: var(--color-background-tertiary, #1f2430);
+  --bg-info: var(--color-background-info, rgba(56, 139, 253, 0.14));
+  --bg-success: var(--color-background-success, rgba(46, 160, 67, 0.16));
+  --bg-danger: var(--color-background-danger, rgba(248, 81, 73, 0.16));
+  --text-primary: var(--color-text-primary, #e6edf3);
+  --text-secondary: var(--color-text-secondary, #9da7b3);
+  --text-tertiary: var(--color-text-tertiary, #6e7681);
+  --text-info: var(--color-text-info, #58a6ff);
+  --text-success: var(--color-text-success, #3fb950);
+  --text-danger: var(--color-text-danger, #f85149);
+  --border-primary: var(--color-border-primary, rgba(240, 246, 252, 0.14));
+  --border-secondary: var(--color-border-secondary, rgba(240, 246, 252, 0.08));
+  --ring-primary: var(--color-ring-primary, #58a6ff);
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--font-family);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border-primary);
+  padding: 12px 20px;
+}
+.topbar-inner {
+  max-width: 860px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.brand-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.brand-badge {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+.route-control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  user-select: none;
+}
+.switch {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--border-primary);
+  transition: background 0.18s ease;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+  transition: transform 0.18s ease;
+}
+.switch.on { background: var(--text-success); }
+.switch.on::after { transform: translateX(16px); }
+.route-text { display: flex; flex-direction: column; }
+.route-title { font-size: 13px; font-weight: 600; color: var(--text-primary); line-height: 1.25; }
+.route-desc { font-size: 11.5px; color: var(--text-secondary); line-height: 1.3; }
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.picker-label { font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
+
+select, input[type="text"], input[type="password"] {
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  background: var(--bg-primary);
+  border: 1px solid var(--border-primary);
+  border-radius: 8px;
+  padding: 0 10px;
+  height: 30px;
+  outline: none;
+}
+select {
+  cursor: pointer;
+  padding-right: 22px;
+}
+select:focus, input:focus { border-color: var(--ring-primary); }
+
+button {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-primary);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+button:hover { background: var(--bg-tertiary); }
+button.primary {
+  background: var(--ring-primary);
+  border-color: var(--ring-primary);
+  color: #ffffff;
+}
+button.primary:hover { opacity: 0.92; }
+button.danger {
+  color: var(--text-danger);
+  border-color: transparent;
+  background: transparent;
+}
+button.danger:hover { background: var(--bg-danger); }
+button.sm {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 11.5px;
+}
+
+.main {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 16px 20px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.toast {
+  display: none;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  border: 1px solid var(--border-primary);
+}
+.toast.show { display: block; }
+.toast.ok { background: var(--bg-success); color: var(--text-success); border-color: transparent; }
+.toast.err { background: var(--bg-danger); color: var(--text-danger); border-color: transparent; }
+
+.card {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-primary);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.card-head {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.card-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.card-title { font-size: 13.5px; font-weight: 600; }
+.badge {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+}
+.badge.ok { background: var(--bg-success); color: var(--text-success); }
+.badge.info { background: var(--bg-info); color: var(--text-info); }
+.badge.warn { background: var(--bg-danger); color: var(--text-danger); }
+
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.search-input {
+  width: 210px;
+  height: 28px !important;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+}
+.row {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.row:last-child { border-bottom: none; }
+.row.pinned { background: var(--bg-info); }
+.row-main {
+  min-width: 0;
+  flex: 1 1 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.row-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.row-title {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 380px;
+}
+.row-meta {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mono {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+.row-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.row-controls select {
+  height: 26px;
+  font-size: 11.5px;
+  min-width: 110px;
+  max-width: 180px;
+}
+
+.empty {
+  padding: 20px 16px;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+
+.form-box {
+  padding: 14px 16px;
+  border-top: 1px solid var(--border-secondary);
+  background: var(--bg-primary);
+  display: none;
+}
+.form-box.open { display: block; }
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.field label {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+.field input, .field select { width: 100%; }
+.form-footer {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.check-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.footer-note {
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 2px;
+}
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-row">
+        <span class="brand-badge">🐋 AGY LLM Dock</span>
+        <div id="global-switch-wrap" class="route-control" role="button" tabindex="0" title="切换新会话默认是否自动走第三方模型">
+          <div id="global-switch" class="switch"></div>
+          <div class="route-text">
+            <span id="global-title" class="route-title">新会话默认：原生模型</span>
+            <span class="route-desc">仅影响未单独设置的会话</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <span class="picker-label">全局默认模型</span>
+        <select id="global-model-select" aria-label="全局默认模型"></select>
+        <button id="btn-refresh" type="button" title="刷新会话与模型配置">↻ 刷新</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main">
+    <div id="toast" class="toast" role="status"></div>
+
+    <!-- 会话路由区 -->
+    <section class="card">
+      <div class="card-head">
+        <div class="card-title-wrap">
+          <span class="card-title">会话独立路由</span>
+          <span id="session-count-badge" class="badge">0</span>
+          <span id="live-sync-badge" class="badge">同步中</span>
+        </div>
+        <div class="head-actions">
+          <input id="session-search" class="search-input" type="text" placeholder="搜索会话标题或 ID..." />
+        </div>
+      </div>
+      <div id="sessions-list" class="list">
+        <div class="empty">正在连接 AGY LLM Dock 服务...</div>
+      </div>
+    </section>
+
+    <!-- 模型配置区 -->
+    <section class="card">
+      <div class="card-head">
+        <div class="card-title-wrap">
+          <span class="card-title">已配置第三方模型</span>
+          <span id="model-count-badge" class="badge">0</span>
+        </div>
+        <div class="head-actions">
+          <button id="btn-toggle-form" type="button" class="primary sm">+ 添加 / 编辑模型</button>
+        </div>
+      </div>
+
+      <div id="models-list" class="list">
+        <div class="empty">加载中...</div>
+      </div>
+
+      <form id="model-form" class="form-box">
+        <div class="form-grid">
+          <div class="field">
+            <label for="f-alias">显示别名 (Alias)</label>
+            <input id="f-alias" type="text" placeholder="例如 deepseek-v4-flash" required />
+          </div>
+          <div class="field">
+            <label for="f-model">模型名称 (Model ID)</label>
+            <input id="f-model" type="text" placeholder="例如 deepseek-chat / gpt-4o" required />
+          </div>
+          <div class="field">
+            <label for="f-url">API URL (OpenAI 兼容)</label>
+            <input id="f-url" type="text" placeholder="例如 https://api.deepseek.com/v1" required />
+          </div>
+          <div class="field">
+            <label for="f-key">API Key（支持 env:VAR；编辑留空保留原值）</label>
+            <input id="f-key" type="password" placeholder="sk-... 或 env:OPENAI_API_KEY" />
+          </div>
+          <div class="field">
+            <label for="f-effort">默认思考深度 (Reasoning Effort)</label>
+            <select id="f-effort">
+              <option value="default">模型默认 (default)</option>
+              <option value="off">关闭 (off)</option>
+              <option value="low">低 (low)</option>
+              <option value="medium">中 (medium)</option>
+              <option value="high">高 (high)</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-footer">
+          <label class="check-inline">
+            <input id="f-active" type="checkbox" /> 设为全局默认模型
+          </label>
+          <div class="head-actions">
+            <button id="btn-cancel-form" type="button" class="sm">取消</button>
+            <button type="submit" class="primary sm">保存模型</button>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <div class="footer-note">
+      <span id="config-path-note" class="mono"></span>
+      <span id="bridge-status-note" class="mono">MCP App Bridge</span>
+    </div>
+  </main>
+
+<script>
+(() => {
+  'use strict';
+
+  const SUPPORTED_PROTOCOL_VERSIONS = ['2026-01-26', '2025-11-21', '2025-06-18'];
+  const EFFORT_OPTIONS = [
+    ['default', '思考: 继承默认'],
+    ['off', '思考: 关闭'],
+    ['low', '思考: 低'],
+    ['medium', '思考: 中'],
+    ['high', '思考: 高'],
+  ];
+  const MODEL_EFFORT_OPTIONS = [
+    ['default', '默认思考: 自动'],
+    ['off', '默认思考: 关闭'],
+    ['low', '默认思考: 低'],
+    ['medium', '默认思考: 中'],
+    ['high', '默认思考: 高'],
+  ];
+
+  let nextId = 1;
+  const pending = new Map();
+  let currentState = null;
+  let searchQuery = '';
+  let toastTimer = null;
+
+  const el = (id) => document.getElementById(id);
+
+  function showToast(text, kind = 'ok') {
+    const box = el('toast');
+    box.textContent = text;
+    box.className = `toast show ${kind}`;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      box.className = 'toast';
+    }, 3200);
+  }
+
+  function applyHostContext(ctx) {
+    if (!ctx || typeof ctx !== 'object') return;
+    const theme = ctx.theme || ctx.colorScheme || ctx.appearance?.theme;
+    if (theme === 'dark' || theme === 'light') {
+      document.documentElement.dataset.theme = theme;
+    }
+    const vars = ctx.styles?.variables || ctx.variables || ctx.cssVariables;
+    if (vars && typeof vars === 'object') {
+      for (const [k, v] of Object.entries(vars)) {
+        if (typeof v === 'string' && k.startsWith('--')) {
+          document.documentElement.style.setProperty(k, v);
+        }
+      }
+    }
+  }
+
+  function sendPostMessage(msg) {
+    window.parent.postMessage(msg, '*');
+  }
+
+  function rpcRequest(method, params = {}, timeoutMs = 12000) {
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error(`RPC 超时: ${method}`));
+      }, timeoutMs);
+      pending.set(id, {
+        resolve: (val) => { clearTimeout(timer); resolve(val); },
+        reject: (err) => { clearTimeout(timer); reject(err); },
+      });
+      sendPostMessage({ jsonrpc: '2.0', id, method, params });
+    });
+  }
+
+  function rpcNotify(method, params = {}) {
+    sendPostMessage({ jsonrpc: '2.0', method, params });
+  }
+
+  window.addEventListener('message', (event) => {
+    if (event.source !== window.parent) return;
+    const msg = event.data;
+    if (!msg || msg.jsonrpc !== '2.0') return;
+
+    if (msg.id !== undefined && (msg.result !== undefined || msg.error !== undefined)) {
+      const waiter = pending.get(msg.id);
+      if (!waiter) return;
+      pending.delete(msg.id);
+      if (msg.error) {
+        waiter.reject(new Error(msg.error.message || 'JSON-RPC error'));
+      } else {
+        waiter.resolve(msg.result);
+      }
+      return;
+    }
+
+    if (msg.method === 'ping' || msg.method === 'ui/ping') {
+      if (msg.id !== undefined) {
+        sendPostMessage({ jsonrpc: '2.0', id: msg.id, result: {} });
+      }
+      return;
+    }
+
+    if (msg.method === 'ui/notifications/host-context-changed') {
+      const ctx = msg.params?.hostContext ?? msg.params?.context ?? msg.params ?? {};
+      applyHostContext(ctx);
+      return;
+    }
+
+    if (msg.method === 'ui/notifications/tool-result') {
+      const data = msg.params?.structuredContent?.data ?? msg.params?.result?.structuredContent?.data;
+      if (data && Array.isArray(data.models)) {
+        currentState = data;
+        render();
+      }
+    }
+  });
+
+  async function connectToHost() {
+    if (window.parent === window) {
+      throw new Error('当前页面未在 Antigravity MCP App 容器内运行。');
+    }
+    let lastErr = null;
+    for (const version of SUPPORTED_PROTOCOL_VERSIONS) {
+      try {
+        const res = await rpcRequest(
+          'ui/initialize',
+          {
+            protocolVersion: version,
+            appInfo: { name: 'agy-llm-dock-panel', version: '0.8.0' },
+            appCapabilities: {},
+          },
+          5000
+        );
+        applyHostContext(res?.hostContext ?? res?.context ?? {});
+        rpcNotify('ui/notifications/initialized', {});
+        const negotiated = res?.protocolVersion || version;
+        el('bridge-status-note').textContent = `MCP App · ${negotiated}`;
+        return res;
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw lastErr || new Error('ui/initialize 握手失败');
+  }
+
+  async function callUiAction(payload) {
+    const res = await rpcRequest(
+      'tools/call',
+      { name: 'agy_llm_dock_ui_action', arguments: payload },
+      15000
+    );
+    if (res?.isError) {
+      const errText = res?.content?.[0]?.text || '操作失败';
+      throw new Error(errText.replace(/^Error:\s*/i, ''));
+    }
+    const structured = res?.structuredContent;
+    if (structured && structured.ok && structured.data) {
+      return structured.data;
+    }
+    const rawText = res?.content?.[0]?.text;
+    if (typeof rawText === 'string') {
+      const parsed = JSON.parse(rawText);
+      if (parsed?.ok && parsed.data) return parsed.data;
+    }
+    throw new Error('服务端返回格式异常');
+  }
+
+  async function refreshState(silent = false) {
+    try {
+      currentState = await callUiAction({ action: 'get_state' });
+      render();
+      if (!silent) showToast('已刷新最新会话与模型配置', 'ok');
+    } catch (err) {
+      showToast(err.message || '加载状态失败', 'err');
+    }
+  }
+
+  function formatTime(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function render() {
+    if (!currentState) return;
+
+    // 1. Topbar global switch & default model
+    const sw = el('global-switch');
+    sw.classList.toggle('on', Boolean(currentState.defaultAutoRoute));
+    el('global-title').textContent = currentState.defaultAutoRoute
+      ? '新会话默认：第三方模型'
+      : '新会话默认：原生模型';
+
+    const globalSel = el('global-model-select');
+    globalSel.textContent = '';
+    if (currentState.models.length === 0) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = '未配置模型';
+      globalSel.appendChild(opt);
+      globalSel.disabled = true;
+    } else {
+      globalSel.disabled = false;
+      for (const m of currentState.models) {
+        const opt = document.createElement('option');
+        opt.value = m.alias;
+        opt.textContent = `${m.alias} (${m.model})`;
+        if (m.alias === currentState.defaultAlias) opt.selected = true;
+        globalSel.appendChild(opt);
+      }
+    }
+
+    // 2. Sessions list
+    const syncBadge = el('live-sync-badge');
+    syncBadge.textContent = currentState.liveSyncAvailable ? '已同步左侧会话' : '仅显示已配置会话';
+    syncBadge.className = currentState.liveSyncAvailable ? 'badge ok' : 'badge';
+
+    const activeCid = currentState.envConversationId || currentState.lastActiveConversationId || '';
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = currentState.sessions.filter((s) => {
+      if (!q) return true;
+      return (
+        String(s.title || '').toLowerCase().includes(q) ||
+        String(s.conversationId || '').toLowerCase().includes(q)
+      );
+    });
+
+    filtered.sort((a, b) => {
+      const aPin = a.conversationId === activeCid ? 1 : 0;
+      const bPin = b.conversationId === activeCid ? 1 : 0;
+      if (aPin !== bPin) return bPin - aPin;
+      return (b.updateTime || '').localeCompare(a.updateTime || '');
+    });
+
+    el('session-count-badge').textContent = String(filtered.length);
+    const sList = el('sessions-list');
+    sList.textContent = '';
+
+    if (filtered.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = q ? '没有匹配的会话' : '暂无会话记录；在任意会话中使用 /agy-llm-dock on 即可加入管理。';
+      sList.appendChild(empty);
+    } else {
+      for (const s of filtered) {
+        const row = document.createElement('div');
+        const isPinned = s.conversationId === activeCid;
+        row.className = isPinned ? 'row pinned' : 'row';
+
+        const main = document.createElement('div');
+        main.className = 'row-main';
+
+        const titleLine = document.createElement('div');
+        titleLine.className = 'row-title-line';
+        const titleEl = document.createElement('span');
+        titleEl.className = 'row-title';
+        titleEl.textContent = s.title || s.conversationId;
+        titleEl.title = s.title || s.conversationId;
+        titleLine.appendChild(titleEl);
+
+        if (isPinned) {
+          const pin = document.createElement('span');
+          pin.className = 'badge info';
+          pin.textContent = '最近活跃';
+          titleLine.appendChild(pin);
+        }
+        if (s.effectiveAutoRoute) {
+          const onBadge = document.createElement('span');
+          onBadge.className = 'badge ok';
+          onBadge.textContent = '第三方';
+          titleLine.appendChild(onBadge);
+        }
+
+        const meta = document.createElement('div');
+        meta.className = 'row-meta';
+        const cidSpan = document.createElement('span');
+        cidSpan.className = 'mono';
+        cidSpan.textContent = s.conversationId.slice(0, 8);
+        cidSpan.title = s.conversationId;
+        meta.appendChild(cidSpan);
+
+        const srcSpan = document.createElement('span');
+        srcSpan.textContent = s.hasOverride ? '单会话覆盖' : '继承全局';
+        meta.appendChild(srcSpan);
+
+        const timeStr = formatTime(s.updateTime);
+        if (timeStr) {
+          const tSpan = document.createElement('span');
+          tSpan.textContent = timeStr;
+          meta.appendChild(tSpan);
+        }
+
+        main.appendChild(titleLine);
+        main.appendChild(meta);
+
+        const controls = document.createElement('div');
+        controls.className = 'row-controls';
+
+        // Per-session switch
+        const swEl = document.createElement('div');
+        swEl.className = s.effectiveAutoRoute ? 'switch on' : 'switch';
+        swEl.title = s.effectiveAutoRoute ? '点击切回原生模型' : '点击开启第三方模型';
+        swEl.addEventListener('click', async () => {
+          try {
+            currentState = await callUiAction({
+              action: 'update_conversation',
+              conversationId: s.conversationId,
+              autoRoute: !s.effectiveAutoRoute,
+              model: s.model || currentState.defaultAlias || '',
+              label: s.title,
+            });
+            render();
+            showToast(`${s.title} 已切换为${!s.effectiveAutoRoute ? '第三方模型' : '原生模型'}`, 'ok');
+          } catch (err) {
+            showToast(err.message, 'err');
+          }
+        });
+        controls.appendChild(swEl);
+
+        // Per-session model select
+        if (currentState.models.length > 0) {
+          const mSel = document.createElement('select');
+          mSel.title = '为该会话指定模型';
+          for (const m of currentState.models) {
+            const opt = document.createElement('option');
+            opt.value = m.alias;
+            opt.textContent = m.alias;
+            if (m.alias === s.model) opt.selected = true;
+            mSel.appendChild(opt);
+          }
+          mSel.addEventListener('change', async (e) => {
+            try {
+              currentState = await callUiAction({
+                action: 'update_conversation',
+                conversationId: s.conversationId,
+                autoRoute: s.effectiveAutoRoute,
+                model: e.target.value,
+                label: s.title,
+              });
+              render();
+              showToast(`会话模型已设为 ${e.target.value}`, 'ok');
+            } catch (err) {
+              showToast(err.message, 'err');
+            }
+          });
+          controls.appendChild(mSel);
+        }
+
+        // Per-session reasoning effort select
+        const eSel = document.createElement('select');
+        eSel.title = '会话思考深度';
+        for (const [val, label] of EFFORT_OPTIONS) {
+          const opt = document.createElement('option');
+          opt.value = val;
+          opt.textContent = label;
+          if ((s.reasoningEffort || 'default') === val) opt.selected = true;
+          eSel.appendChild(opt);
+        }
+        eSel.addEventListener('change', async (e) => {
+          try {
+            currentState = await callUiAction({
+              action: 'update_conversation',
+              conversationId: s.conversationId,
+              autoRoute: s.effectiveAutoRoute,
+              model: s.model || currentState.defaultAlias || '',
+              reasoningEffort: e.target.value,
+              label: s.title,
+            });
+            render();
+            showToast(`思考深度已设为 ${e.target.value}`, 'ok');
+          } catch (err) {
+            showToast(err.message, 'err');
+          }
+        });
+        controls.appendChild(eSel);
+
+        if (s.hasOverride) {
+          const resetBtn = document.createElement('button');
+          resetBtn.type = 'button';
+          resetBtn.className = 'sm';
+          resetBtn.textContent = '继承';
+          resetBtn.title = '清除单会话覆盖，恢复继承全局默认';
+          resetBtn.addEventListener('click', async () => {
+            try {
+              currentState = await callUiAction({
+                action: 'delete_conversation',
+                conversationId: s.conversationId,
+              });
+              render();
+              showToast('已恢复继承全局默认策略', 'ok');
+            } catch (err) {
+              showToast(err.message, 'err');
+            }
+          });
+          controls.appendChild(resetBtn);
+        }
+
+        row.appendChild(main);
+        row.appendChild(controls);
+        sList.appendChild(row);
+      }
+    }
+
+    // 3. Models list
+    el('model-count-badge').textContent = String(currentState.models.length);
+    const mList = el('models-list');
+    mList.textContent = '';
+
+    if (currentState.configError) {
+      const errRow = document.createElement('div');
+      errRow.className = 'empty';
+      errRow.style.color = 'var(--text-danger)';
+      errRow.textContent = currentState.configError;
+      mList.appendChild(errRow);
+    }
+
+    if (currentState.models.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = '尚未配置第三方模型，请点击右上角「+ 添加 / 编辑模型」。';
+      mList.appendChild(empty);
+    } else {
+      for (const m of currentState.models) {
+        const row = document.createElement('div');
+        row.className = 'row';
+
+        const main = document.createElement('div');
+        main.className = 'row-main';
+
+        const titleLine = document.createElement('div');
+        titleLine.className = 'row-title-line';
+        const aliasEl = document.createElement('span');
+        aliasEl.className = 'row-title';
+        aliasEl.textContent = m.alias;
+        titleLine.appendChild(aliasEl);
+
+        const modelTag = document.createElement('span');
+        modelTag.className = 'mono';
+        modelTag.textContent = m.model;
+        titleLine.appendChild(modelTag);
+
+        if (m.isDefault) {
+          const defBadge = document.createElement('span');
+          defBadge.className = 'badge info';
+          defBadge.textContent = '全局默认';
+          titleLine.appendChild(defBadge);
+        }
+
+        const keyBadge = document.createElement('span');
+        keyBadge.className = m.hasApiKey ? 'badge ok' : 'badge warn';
+        keyBadge.textContent = m.hasApiKey ? 'Key 就绪' : '缺少 Key';
+        titleLine.appendChild(keyBadge);
+
+        const meta = document.createElement('div');
+        meta.className = 'row-meta';
+        const urlSpan = document.createElement('span');
+        urlSpan.className = 'mono';
+        urlSpan.textContent = m.apiUrl;
+        meta.appendChild(urlSpan);
+
+        const origSpan = document.createElement('span');
+        origSpan.textContent = m.origin;
+        meta.appendChild(origSpan);
+
+        main.appendChild(titleLine);
+        main.appendChild(meta);
+
+        const controls = document.createElement('div');
+        controls.className = 'row-controls';
+
+        if (m.origin === 'models.json') {
+          const eSel = document.createElement('select');
+          eSel.title = '该模型默认思考深度';
+          for (const [val, label] of MODEL_EFFORT_OPTIONS) {
+            const opt = document.createElement('option');
+            opt.value = val;
+            opt.textContent = label;
+            if ((m.reasoningEffort || 'default') === val) opt.selected = true;
+            eSel.appendChild(opt);
+          }
+          eSel.addEventListener('change', async (e) => {
+            try {
+              currentState = await callUiAction({
+                action: 'update_model_effort',
+                alias: m.alias,
+                reasoningEffort: e.target.value,
+              });
+              render();
+              showToast(`模型 ${m.alias} 默认思考深度已设为 ${e.target.value}`, 'ok');
+            } catch (err) {
+              showToast(err.message, 'err');
+            }
+          });
+          controls.appendChild(eSel);
+
+          const editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.className = 'sm';
+          editBtn.textContent = '编辑';
+          editBtn.addEventListener('click', () => {
+            el('f-alias').value = m.alias;
+            el('f-model').value = m.model;
+            el('f-url').value = m.apiUrl;
+            el('f-key').value = '';
+            el('f-effort').value = m.reasoningEffort || 'default';
+            el('f-active').checked = Boolean(m.isDefault);
+            el('model-form').classList.add('open');
+            el('f-model').focus();
+          });
+          controls.appendChild(editBtn);
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'sm danger';
+          delBtn.textContent = '删除';
+          delBtn.addEventListener('click', async () => {
+            try {
+              currentState = await callUiAction({
+                action: 'delete_model',
+                alias: m.alias,
+              });
+              render();
+              showToast(`已删除模型 ${m.alias}`, 'ok');
+            } catch (err) {
+              showToast(err.message, 'err');
+            }
+          });
+          controls.appendChild(delBtn);
+        }
+
+        row.appendChild(main);
+        row.appendChild(controls);
+        mList.appendChild(row);
+      }
+    }
+
+    el('config-path-note').textContent = currentState.configPath ? `配置: ${currentState.configPath}` : '';
+  }
+
+  // Event bindings
+  el('global-switch-wrap').addEventListener('click', async () => {
+    if (!currentState) return;
+    try {
+      const next = !currentState.defaultAutoRoute;
+      currentState = await callUiAction({
+        action: 'update_global',
+        defaultAutoRoute: next,
+      });
+      render();
+      showToast(`全局默认路由已${next ? '开启' : '关闭'}`, 'ok');
+    } catch (err) {
+      showToast(err.message, 'err');
+    }
+  });
+
+  el('global-model-select').addEventListener('change', async (e) => {
+    try {
+      currentState = await callUiAction({
+        action: 'update_global',
+        defaultModel: e.target.value,
+      });
+      render();
+      showToast(`全局默认模型已切换为 ${e.target.value}`, 'ok');
+    } catch (err) {
+      showToast(err.message, 'err');
+    }
+  });
+
+  el('btn-refresh').addEventListener('click', () => refreshState(false));
+
+  el('session-search').addEventListener('input', (e) => {
+    searchQuery = e.target.value || '';
+    render();
+  });
+
+  el('btn-toggle-form').addEventListener('click', () => {
+    const form = el('model-form');
+    const opening = !form.classList.contains('open');
+    if (opening) {
+      form.reset();
+      el('f-effort').value = 'default';
+    }
+    form.classList.toggle('open');
+  });
+
+  el('btn-cancel-form').addEventListener('click', () => {
+    el('model-form').classList.remove('open');
+  });
+
+  el('model-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      currentState = await callUiAction({
+        action: 'save_model',
+        alias: el('f-alias').value.trim(),
+        model: el('f-model').value.trim(),
+        apiUrl: el('f-url').value.trim(),
+        apiKey: el('f-key').value.trim(),
+        reasoningEffort: el('f-effort').value,
+        setActive: el('f-active').checked,
+      });
+      el('model-form').classList.remove('open');
+      el('model-form').reset();
+      render();
+      showToast('模型配置已保存并立即生效', 'ok');
+    } catch (err) {
+      showToast(err.message || '保存失败', 'err');
+    }
+  });
+
+  // Boot
+  (async () => {
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      document.documentElement.dataset.theme = 'dark';
+    }
+    try {
+      await connectToHost();
+      await refreshState(true);
+    } catch (err) {
+      const sList = el('sessions-list');
+      sList.textContent = '';
+      const errDiv = document.createElement('div');
+      errDiv.className = 'empty';
+      errDiv.style.color = 'var(--text-danger)';
+      errDiv.textContent = `初始化失败：${err.message}`;
+      sList.appendChild(errDiv);
+      showToast(err.message, 'err');
+    }
+  })();
+})();
+</script>
+</body>
+</html>

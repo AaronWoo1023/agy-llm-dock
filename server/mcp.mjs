@@ -8,111 +8,48 @@ import {
   resolveImages,
   summarizeForHistory,
 } from './media.mjs';
+import {
+  DEFAULT_TIMEOUT_MS,
+  PLUGIN_ROOT,
+  deleteModel,
+  deleteSessionOverride,
+  getEnv,
+  getPublicStatus,
+  loadConfig,
+  loadState,
+  normalizeReasoningEffort,
+  saveGlobalState,
+  saveState,
+  touchActiveConversation,
+  updateModelEffort,
+  updateSessionOverride,
+  upsertModel,
+} from './store.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const PLUGIN_ROOT = process.env.PLUGIN_ROOT || path.resolve(__dirname, '..');
-const STATE_PATH = path.join(PLUGIN_ROOT, 'state.json');
-const SERVER_INFO = { name: 'agy-llm-dock', version: '0.7.0' };
+const SERVER_INFO = { name: 'agy-llm-dock', version: '0.8.0' };
 const DEFAULT_PROTOCOL_VERSION = '2024-11-05';
-const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_SESSIONS = 100;
 const MAX_MESSAGES_PER_SESSION = 40;
+const UI_RESOURCE_URI = 'ui://agy-llm-dock/panel.html';
+const UI_RESOURCE_MIME = 'text/html;profile=mcp-app';
+const UI_PANEL_HTML_PATH = path.join(PLUGIN_ROOT, 'ui', 'panel.html');
+
+function loadPanelHtml() {
+  const overridePath = (process.env.AGY_LLM_DOCK_PANEL_HTML || '').trim();
+  const targetPath = overridePath || UI_PANEL_HTML_PATH;
+  return fs.readFileSync(targetPath, 'utf8');
+}
 
 /** @type {Map<string, { alias: string, systemPrompt?: string, messages: Array<{ role: string, content: string }>, updatedAt: number }>} */
 const chatSessions = new Map();
 /** @type {Set<string>} */
 const unsupportedEffortCache = new Set();
 
-const VALID_EFFORTS = new Set(['default', 'off', 'low', 'medium', 'high']);
-
-function normalizeReasoningEffort(raw) {
-  const val = String(raw || '').trim().toLowerCase();
-  if (!val || val === 'default' || val === 'inherit' || val === 'reset') return 'default';
-  if (val === 'none' || val === 'off' || val === 'false') return 'off';
-  if (VALID_EFFORTS.has(val)) return val;
-  return 'default';
-}
-
-function stripBom(text) {
-  return String(text || '').replace(/^\uFEFF/, '');
-}
-
 function logError(message, detail) {
   const suffix = detail ? ` ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : '';
   process.stderr.write(`[agy-llm-dock] ${message}${suffix}\n`);
-}
-
-function loadState() {
-  const defaults = { defaultAutoRoute: false, defaultModel: '', lastActiveConversationId: '', sessions: {} };
-  if (!fs.existsSync(STATE_PATH)) {
-    return defaults;
-  }
-  try {
-    const parsed = JSON.parse(stripBom(fs.readFileSync(STATE_PATH, 'utf8')));
-    const defaultAutoRoute = typeof parsed?.defaultAutoRoute === 'boolean'
-      ? parsed.defaultAutoRoute
-      : false;
-    const defaultModel = typeof parsed?.defaultModel === 'string'
-      ? parsed.defaultModel.trim()
-      : (typeof parsed?.activeModel === 'string' ? parsed.activeModel.trim() : '');
-    const lastActiveConversationId = typeof parsed?.lastActiveConversationId === 'string'
-      ? parsed.lastActiveConversationId.trim()
-      : '';
-    const rawSessions = parsed?.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {};
-    const sessions = {};
-    for (const [cid, entry] of Object.entries(rawSessions)) {
-      if (!cid || !entry || typeof entry !== 'object') continue;
-      sessions[cid] = {
-        autoRoute: typeof entry.autoRoute === 'boolean' ? entry.autoRoute : false,
-        model: typeof entry.model === 'string' ? entry.model.trim() : '',
-        reasoningEffort: normalizeReasoningEffort(entry.reasoningEffort ?? entry.reasoning_effort),
-        label: typeof entry.label === 'string' ? entry.label.trim() : '',
-        updatedAt: typeof entry.updatedAt === 'string' ? entry.updatedAt : '',
-      };
-    }
-    return { defaultAutoRoute, defaultModel, lastActiveConversationId, sessions };
-  } catch {
-    return defaults;
-  }
-}
-
-function saveState(nextState) {
-  const tmpPath = `${STATE_PATH}.tmp`;
-  fs.writeFileSync(tmpPath, `${JSON.stringify(nextState, null, 2)}\n`, 'utf8');
-  fs.renameSync(tmpPath, STATE_PATH);
-  return nextState;
-}
-
-function touchActiveConversation(conversationId) {
-  const cid = typeof conversationId === 'string' ? conversationId.trim() : '';
-  if (!cid) return;
-  try {
-    const state = loadState();
-    if (state.lastActiveConversationId !== cid) {
-      state.lastActiveConversationId = cid;
-      saveState(state);
-    }
-  } catch {}
-}
-
-function resolveApiKey(rawKey) {
-  if (typeof rawKey !== 'string') {
-    return { value: '', source: 'missing' };
-  }
-  const trimmed = rawKey.trim();
-  if (!trimmed) {
-    return { value: '', source: 'missing' };
-  }
-  if (trimmed.startsWith('env:')) {
-    const envName = trimmed.slice(4).trim();
-    const envValue = (process.env[envName] || '').trim();
-    return {
-      value: envValue,
-      source: envValue ? `env:${envName}` : `env:${envName} (unset)`,
-    };
-  }
-  return { value: trimmed, source: 'config' };
 }
 
 function normalizeCompletionsUrl(apiUrl) {
@@ -124,87 +61,6 @@ function normalizeCompletionsUrl(apiUrl) {
     return clean;
   }
   return `${clean}/chat/completions`;
-}
-
-function getEnv(primary, legacy) {
-  const val = (process.env[primary] || '').trim();
-  if (val) return val;
-  return legacy ? (process.env[legacy] || '').trim() : '';
-}
-
-function loadConfig() {
-  const configPath = getEnv('AGY_LLM_DOCK_CONFIG_PATH', 'CUSTOM_LLM_CONFIG_PATH') || path.join(PLUGIN_ROOT, 'models.json');
-  /** @type {Record<string, any>} */
-  const models = {};
-  let fileDefaultModel = '';
-  let configError = null;
-  let configFileExists = false;
-
-  if (fs.existsSync(configPath)) {
-    configFileExists = true;
-    try {
-      const raw = stripBom(fs.readFileSync(configPath, 'utf8'));
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') {
-        if (typeof parsed.defaultModel === 'string') {
-          fileDefaultModel = parsed.defaultModel.trim();
-        }
-        if (parsed.models && typeof parsed.models === 'object') {
-          for (const [alias, entry] of Object.entries(parsed.models)) {
-            if (!entry || typeof entry !== 'object') continue;
-            const keyInfo = resolveApiKey(entry.apiKey);
-            models[alias] = {
-              alias,
-              apiUrl: String(entry.apiUrl || '').trim(),
-              apiKey: keyInfo.value,
-              apiKeySource: keyInfo.source,
-              model: String(entry.model || '').trim(),
-              reasoningEffort: normalizeReasoningEffort(entry.reasoningEffort ?? entry.reasoning_effort),
-              timeoutMs: Number(entry.timeoutMs) > 0 ? Number(entry.timeoutMs) : DEFAULT_TIMEOUT_MS,
-              systemPrompt: typeof entry.systemPrompt === 'string' ? entry.systemPrompt : undefined,
-              headers: entry.headers && typeof entry.headers === 'object' ? entry.headers : undefined,
-              origin: 'models.json',
-            };
-          }
-        }
-      }
-    } catch (err) {
-      configError = `Failed to parse ${configPath}: ${err.message}`;
-    }
-  }
-
-  const envUrl = getEnv('AGY_LLM_DOCK_API_URL', 'CUSTOM_LLM_API_URL');
-  const envKey = getEnv('AGY_LLM_DOCK_API_KEY', 'CUSTOM_LLM_API_KEY');
-  const envModel = getEnv('AGY_LLM_DOCK_MODEL', 'CUSTOM_LLM_MODEL');
-  const envTimeout = Number(getEnv('AGY_LLM_DOCK_TIMEOUT_MS', 'CUSTOM_LLM_TIMEOUT_MS'));
-  if (envUrl && envModel) {
-    const envAlias = Object.keys(models).length === 0 ? 'default' : 'env';
-    if (!models[envAlias]) {
-      models[envAlias] = {
-        alias: envAlias,
-        apiUrl: envUrl,
-        apiKey: envKey,
-        apiKeySource: envKey ? 'env:AGY_LLM_DOCK_API_KEY' : 'missing',
-        model: envModel,
-        reasoningEffort: normalizeReasoningEffort(getEnv('AGY_LLM_DOCK_REASONING_EFFORT', 'CUSTOM_LLM_REASONING_EFFORT')),
-        timeoutMs: envTimeout > 0 ? envTimeout : DEFAULT_TIMEOUT_MS,
-        origin: 'environment',
-      };
-    }
-  }
-
-  const state = loadState();
-  const aliases = Object.keys(models);
-  let defaultModel = '';
-  if (state.defaultModel && models[state.defaultModel]) {
-    defaultModel = state.defaultModel;
-  } else if (fileDefaultModel && models[fileDefaultModel]) {
-    defaultModel = fileDefaultModel;
-  } else {
-    defaultModel = aliases[0] || '';
-  }
-
-  return { configPath, configFileExists, configError, defaultModel, models, state };
 }
 
 function resolveEffectiveEffort(callEffort, sessionEffort, modelEffort) {
@@ -571,6 +427,64 @@ const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'agy_llm_dock_panel_ui',
+    title: 'AGY LLM Dock',
+    description:
+      'Open the AGY LLM Dock visual control panel to configure global/per-session third-party LLM routing, reasoning effort, and model endpoints.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+    _meta: {
+      ui: { resourceUri: UI_RESOURCE_URI },
+      'com.google.antigravity/ui': {
+        entrypoints: [
+          { type: 'global', title: 'AGY LLM Dock' },
+        ],
+      },
+    },
+  },
+  {
+    name: 'agy_llm_dock_ui_action',
+    description:
+      'App-only backend bridge for the AGY LLM Dock MCP App panel UI.',
+    inputSchema: {
+      type: 'object',
+      required: ['action'],
+      properties: {
+        action: {
+          type: 'string',
+          enum: [
+            'get_state',
+            'update_global',
+            'update_conversation',
+            'delete_conversation',
+            'save_model',
+            'update_model_effort',
+            'delete_model',
+          ],
+        },
+        defaultAutoRoute: { type: 'boolean' },
+        defaultModel: { type: 'string' },
+        conversationId: { type: 'string' },
+        autoRoute: { type: 'boolean' },
+        model: { type: 'string' },
+        reasoningEffort: { type: 'string' },
+        label: { type: 'string' },
+        alias: { type: 'string' },
+        apiUrl: { type: 'string' },
+        apiKey: { type: 'string' },
+        setActive: { type: 'boolean' },
+        timeoutMs: { type: 'number' },
+      },
+      additionalProperties: false,
+    },
+    _meta: {
+      ui: { visibility: ['app'] },
+    },
+  },
 ];
 
 async function handleToolCall(name, args = {}) {
@@ -795,6 +709,102 @@ async function handleToolCall(name, args = {}) {
     };
   }
 
+  if (name === 'agy_llm_dock_panel_ui') {
+    const status = await getPublicStatus();
+    return {
+      content: [
+        {
+          type: 'text',
+          text: `AGY LLM Dock 控制台已打开（已配置 ${status.models.length} 个模型，全局默认路由：${status.defaultAutoRoute ? '开启' : '关闭'}）。`,
+        },
+      ],
+      structuredContent: {
+        ok: true,
+        data: status,
+      },
+    };
+  }
+
+  if (name === 'agy_llm_dock_ui_action') {
+    const action = String(args.action || '').trim();
+    if (!action) {
+      throw new Error('Missing required parameter "action".');
+    }
+    if (action === 'get_state') {
+      const status = await getPublicStatus();
+      return {
+        content: [{ type: 'text', text: JSON.stringify({ ok: true, data: status }) }],
+        structuredContent: { ok: true, data: status },
+      };
+    }
+    if (action === 'update_global') {
+      saveGlobalState({
+        defaultAutoRoute: typeof args.defaultAutoRoute === 'boolean' ? args.defaultAutoRoute : undefined,
+        defaultModel: typeof args.defaultModel === 'string' ? args.defaultModel : undefined,
+      });
+      const status = await getPublicStatus();
+      return {
+        content: [{ type: 'text', text: JSON.stringify({ ok: true, data: status }) }],
+        structuredContent: { ok: true, data: status },
+      };
+    }
+    if (action === 'update_conversation') {
+      updateSessionOverride({
+        conversationId: args.conversationId,
+        autoRoute: args.autoRoute,
+        model: args.model,
+        reasoningEffort: args.reasoningEffort,
+        label: args.label,
+      });
+      const status = await getPublicStatus();
+      return {
+        content: [{ type: 'text', text: JSON.stringify({ ok: true, data: status }) }],
+        structuredContent: { ok: true, data: status },
+      };
+    }
+    if (action === 'delete_conversation') {
+      deleteSessionOverride(args.conversationId);
+      const status = await getPublicStatus();
+      return {
+        content: [{ type: 'text', text: JSON.stringify({ ok: true, data: status }) }],
+        structuredContent: { ok: true, data: status },
+      };
+    }
+    if (action === 'save_model') {
+      upsertModel({
+        alias: args.alias,
+        model: args.model,
+        apiUrl: args.apiUrl,
+        apiKey: args.apiKey,
+        reasoningEffort: args.reasoningEffort,
+        setActive: args.setActive,
+        timeoutMs: args.timeoutMs,
+      });
+      const status = await getPublicStatus();
+      return {
+        content: [{ type: 'text', text: JSON.stringify({ ok: true, data: status }) }],
+        structuredContent: { ok: true, data: status },
+      };
+    }
+    if (action === 'update_model_effort') {
+      updateModelEffort(args.alias, args.reasoningEffort);
+      const status = await getPublicStatus();
+      return {
+        content: [{ type: 'text', text: JSON.stringify({ ok: true, data: status }) }],
+        structuredContent: { ok: true, data: status },
+      };
+    }
+    if (action === 'delete_model') {
+      deleteModel(args.alias);
+      const status = await getPublicStatus();
+      return {
+        content: [{ type: 'text', text: JSON.stringify({ ok: true, data: status }) }],
+        structuredContent: { ok: true, data: status },
+      };
+    }
+    throw new Error(`Unsupported ui action: ${action}`);
+  }
+
   throw new Error(`Unknown tool: ${name}`);
 }
 
@@ -830,7 +840,7 @@ async function handleRpcMessage(msg) {
           : DEFAULT_PROTOCOL_VERSION;
       sendResult(id, {
         protocolVersion,
-        capabilities: { tools: {} },
+        capabilities: { tools: {}, resources: {} },
         serverInfo: SERVER_INFO,
       });
       return;
@@ -838,6 +848,50 @@ async function handleRpcMessage(msg) {
 
     if (method === 'ping') {
       sendResult(id, {});
+      return;
+    }
+
+    if (method === 'resources/list') {
+      sendResult(id, {
+        resources: [
+          {
+            uri: UI_RESOURCE_URI,
+            name: 'AGY LLM Dock Panel',
+            description: 'AGY LLM Dock 可视化控制台，支持全局与单会话第三方模型路由、思考深度及模型端点配置。',
+            mimeType: UI_RESOURCE_MIME,
+            _meta: {
+              ui: { prefersBorder: false },
+            },
+          },
+        ],
+      });
+      return;
+    }
+
+    if (method === 'resources/read') {
+      const uri = typeof params?.uri === 'string' ? params.uri.trim() : '';
+      if (!uri) {
+        sendError(id, -32602, 'Missing resource uri');
+        return;
+      }
+      if (uri !== UI_RESOURCE_URI) {
+        sendError(id, -32002, `Resource not found: ${uri}`);
+        return;
+      }
+      try {
+        const html = loadPanelHtml();
+        sendResult(id, {
+          contents: [
+            {
+              uri: UI_RESOURCE_URI,
+              mimeType: UI_RESOURCE_MIME,
+              text: html,
+            },
+          ],
+        });
+      } catch (readErr) {
+        sendError(id, -32603, `Failed to read panel UI: ${readErr.message}`);
+      }
       return;
     }
 
